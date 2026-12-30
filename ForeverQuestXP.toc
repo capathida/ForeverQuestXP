@@ -1,0 +1,16 @@
+## Interface: 16001
+## Title: ForeverQuestXP
+## Notes: Samlar gjorda & aktiva quests och hjälper dig maximera XP och hitta bästa quest-serierna i WoW Forever.
+## Author: Johan
+## Version: 0.16.0
+## OptionalDeps: Questie, QuestieDB
+## SavedVariables: ForeverQuestXPDB
+## SavedVariablesPerCharacter: ForeverQuestXPCharDB
+
+Core.lua
+Collector.lua
+Gear.lua
+Professions.lua
+Combat.lua
+HUD.lua
+UI.lua
