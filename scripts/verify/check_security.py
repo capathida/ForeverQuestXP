@@ -11,11 +11,13 @@ Verifies:
 
 from __future__ import annotations
 
+import argparse
 import ast
+import json
 import re
 import sys
 from pathlib import Path
-from typing import List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MCP_FILE = REPO_ROOT / "mcp_server" / "foreverquestxp_mcp.py"
@@ -231,7 +233,17 @@ def check_lua_security_and_taint(errors: List[str], warnings: List[str]) -> int:
     return len(lua_files)
 
 
-def main() -> int:
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description="ForeverQuestXP Level 3: Security & WoW Taint Analyzer")
+    parser.add_argument("--metrics-out", type=Path, default=None, help="Optional path to write JSON metrics")
+    parser.add_argument(
+        "--bandit-status",
+        choices=("pass", "fail", "unknown"),
+        default="unknown",
+        help="Optional status of preceding Ruff Bandit S-rule check",
+    )
+    args = parser.parse_args(argv)
+
     errors: List[str] = []
     warnings: List[str] = []
 
@@ -249,6 +261,22 @@ def main() -> int:
         print(f"  [WARN] {w}")
     for e in errors:
         print(f"  [FAIL] {e}")
+
+    passed = len(errors) == 0 and args.bandit_status != "fail"
+    if args.metrics_out is not None:
+        metrics: Dict[str, Any] = {
+            "level": "L3",
+            "passed": passed,
+            "bandit_status": args.bandit_status,
+            "files_scanned": scanned,
+            "lua_files_checked": lua_count,
+            "errors_count": len(errors),
+            "warnings_count": len(warnings),
+            "errors": errors,
+            "warnings": warnings,
+        }
+        args.metrics_out.parent.mkdir(parents=True, exist_ok=True)
+        args.metrics_out.write_text(json.dumps(metrics, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     if errors:
         print(f"\nSecurity & Taint analysis FAILED ({len(errors)} error(s), {len(warnings)} warning(s))")
