@@ -4,12 +4,12 @@ Den här mappen håller bilder och GIF-animationer som visas i projektets [`READ
 
 ## Planerade filer
 
-| Filnamn | Användning | Rekommenderat motiv |
-| :--- | :--- | :--- |
-| `hero.png` | Huvudbild i `README.md` (`width="850"`) | Översiktsbild in-game med `/fqxp`-huvudfönstret, Leveling HUD och Pally Coach HUD synliga samtidigt |
-| `tab-active.png` | Förhandsvisning i `README.md` | Flik **2. Aktiva** med kluster ("Gör ihop"), XP-decay-varning och 40-quest-logg-rådgivare (`[Släng?]`) |
-| `pally-hud.gif` | Förhandsvisning i `README.md` | Kort klipp på **Pally Coach HUD** i aktion (rollbyte `RET`/`TANK`/`HEAL`, Seal/FSR-mätare & 1-klicks Blessings) |
-| `tab-gear-prof.png` | Förhandsvisning i dokumentationen | Flik **6. Gear** (AH-skanner / 1-klicks bag-uppgradering) eller Flik **7. Yrken** (Levla NU-plan & Spara/Sälj) |
+| Filnamn | Status | Användning | Rekommenderat motiv |
+| :--- | :--- | :--- | :--- |
+| `hero.jpg` | Klar | Huvudbild i `README.md` (`width="850"`) | Hero-banner för ForeverQuestXP i World of Warcraft: Forever |
+| `tab-active.png` | Planerad | Förhandsvisning i `README.md` | Flik **2. Aktiva** med kluster ("Gör ihop"), XP-decay-varning och 40-quest-logg-rådgivare (`[Släng?]`) |
+| `pally-hud.gif` | Planerad | Förhandsvisning i `README.md` | Kort klipp på **Pally Coach HUD** i aktion (rollbyte `RET`/`TANK`/`HEAL`, Seal/FSR-mätare & 1-klicks Blessings) |
+| `tab-gear-prof.png` | Planerad | Förhandsvisning i dokumentationen | Flik **6. Gear** (AH-skanner / 1-klicks bag-uppgradering) eller Flik **7. Yrken** (Levla NU-plan & Spara/Sälj) |
 
 ## Tips vid inspelning
 
