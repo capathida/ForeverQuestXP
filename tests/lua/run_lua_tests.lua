@@ -250,6 +250,97 @@ test("Combat: SyncSecureButtons defers safely during InCombatLockdown", function
     assertTrue(not ns.Combat._pendingSecureSync, "SyncSecureButtons clears _pendingSecureSync out of combat")
 end)
 
+test("WoW Forever Secrets: Combat.EvaluateGroupAndState survives full secret restrictions & preserves prior selfState buffs", function()
+    local st = wow.install({
+        inCombat = false,
+        inGroup = true,
+        groupMembers = 2,
+        classEN = "PALADIN",
+        unitBuffs = {
+            player = {
+                { name = "Devotion Aura", duration = 0, expirationTime = 0, sourceUnit = "player", spellId = 465 },
+                { name = "Righteous Fury", duration = 1800, expirationTime = 1900, sourceUnit = "player", spellId = 25780 },
+                { name = "Seal of Righteousness", duration = 30, expirationTime = 130, sourceUnit = "player", spellId = 21084 },
+            },
+        },
+    })
+    local ns = wow.loadAddon(ADDON_FILES)
+    ns.InitSavedVariables()
+    ns.Combat.knownSpells = {
+        DEVOTION = { name = "Devotion Aura", spellID = 465 },
+        RIGHTEOUS_FURY = { name = "Righteous Fury", spellID = 25780 },
+        SOR = { name = "Seal of Righteousness", spellID = 21084 },
+        EXORCISM = { name = "Exorcism", spellID = 879 },
+        HOJ = { name = "Hammer of Justice", spellID = 853 },
+        KINGS = { name = "Blessing of Kings", spellID = 20217 },
+        MIGHT = { name = "Blessing of Might", spellID = 19740 },
+    }
+
+    -- Out of combat: reads player buffs cleanly
+    ns.Combat.EvaluateGroupAndState()
+    assertTrue(ns.Combat.selfState.hasAura, "selfState.hasAura detected out of combat")
+    assertTrue(ns.Combat.selfState.hasRF, "selfState.hasRF detected out of combat")
+    assertTrue(ns.Combat.selfState.hasSeal, "selfState.hasSeal detected out of combat")
+
+    -- Enter restricted combat (simulates addonCombatRestrictionsForced=1 + secret identity/auras/cooldowns)
+    st.inCombat = true
+    st.hasTarget = true
+    st.secretRestrictions = true
+    st.secretIdentity = true
+    st.secretAuraMode = "error"
+    local rows1 = ns.Combat.EvaluateGroupAndState()
+    assertEq(#rows1, 3, "EvaluateGroupAndState returns player + 2 party members under secret error mode")
+    assertTrue(ns.Combat.selfState.hasAura, "selfState.hasAura preserved when auras are secret (error mode)")
+    assertTrue(ns.Combat.selfState.hasRF, "selfState.hasRF preserved when auras are secret (error mode)")
+    assertTrue(ns.Combat.selfState.hasSeal, "selfState.hasSeal preserved when auras are secret (error mode)")
+
+    -- Also test when C_Secrets.ShouldAurasBeSecret returns false but C_UnitAuras returns a secret table
+    st.secretRestrictions = false
+    st.secretAuras = true
+    st.secretAuraMode = "table"
+    _G.C_Secrets.ShouldAurasBeSecret = function() return false end
+    local rows2 = ns.Combat.EvaluateGroupAndState()
+    assertEq(#rows2, 3, "EvaluateGroupAndState survives secret aura table return")
+    assertTrue(ns.Combat.selfState.hasAura, "selfState.hasAura preserved on secret aura table")
+end)
+
+test("WoW Forever Secrets: Combat event callbacks survive secret unit/powerType/mana payloads", function()
+    local st = wow.install({ inCombat = true, secretRestrictions = true, classEN = "PALADIN" })
+    local ns = wow.loadAddon({ "Core.lua", "Collector.lua", "Gear.lua", "Professions.lua", "Combat.lua" })
+    ns.InitSavedVariables()
+    ns.Combat.OnSpellCastSucceeded(wow.secretwrap("player"), nil, 19750)
+    ns.Combat.OnUnitPowerUpdate(wow.secretwrap("player"), wow.secretwrap("MANA"))
+    ns.Combat.OnUnitPowerUpdate("player", wow.secretwrap("MANA"))
+    assertTrue(st.inCombat, "Combat event callbacks completed without throwing on secrets")
+end)
+
+test("WoW Forever Secrets: Gear.HandleLootMessage ignores secret CHAT_MSG_LOOT payloads safely", function()
+    wow.install({ inCombat = true, secretRestrictions = true })
+    local ns = wow.loadAddon({ "Core.lua", "Collector.lua", "Gear.lua" })
+    ns.InitSavedVariables()
+    ns.Gear.HandleLootMessage(wow.secretwrap("You receive loot: |cff1eff00|Hitem:1234|h[Test Sword]|h|r."))
+    assertTrue(true, "HandleLootMessage ignored secret chat string without throwing")
+end)
+
+test("WoW Forever Secrets: Collector.WriteMCPSnapshot & VerifyNpcDialog survive secret identity/GUID", function()
+    wow.install({ inCombat = true, secretRestrictions = true, secretIdentity = true })
+    local ns = wow.loadAddon({ "Core.lua", "Collector.lua", "HUD.lua" })
+    ns.InitSavedVariables()
+    ns.Collector.WriteMCPSnapshot()
+    assertTrue(type(ns.charDB.mcpSnapshotJSON) == "string" and #ns.charDB.mcpSnapshotJSON > 10, "MCP snapshot JSON written safely under secret restrictions")
+    local verified = ns.Collector.VerifyNpcDialog("GOSSIP_SHOW")
+    assertEq(verified, false, "VerifyNpcDialog returns false cleanly when NPC GUID is secret")
+end)
+
+test("WoW Forever Secrets: HUD & Gear helpers survive secret UnitClass/UnitRace", function()
+    wow.install({ inCombat = true, secretRestrictions = true, secretIdentity = true })
+    local ns = wow.loadAddon({ "Core.lua", "Collector.lua", "Gear.lua", "HUD.lua" })
+    ns.InitSavedVariables()
+    ns.HUD.Update()
+    ns.Gear.Scan()
+    assertTrue(ns.Gear.summary ~= nil, "Gear.Scan completed cleanly under secret identity")
+end)
+
 print(string.format("\nLua test summary: %d passed, %d failed", passed, failed))
 if failed > 0 then
     os.exit(1)

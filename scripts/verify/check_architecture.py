@@ -15,10 +15,12 @@ Verifies:
 
 from __future__ import annotations
 
+import argparse
+import json
 import re
 import sys
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TOC_FILE = REPO_ROOT / "ForeverQuestXP.toc"
@@ -47,15 +49,31 @@ def _parse_toc() -> tuple[Dict[str, str], List[str]]:
     return meta, files
 
 
-def check_toc_and_namespaces(errors: List[str], warnings: List[str]) -> tuple[Dict[str, str], List[str]]:
+def check_toc_and_namespaces(
+    errors: List[str], warnings: List[str]
+) -> tuple[Dict[str, str], List[str], List[Dict[str, Any]]]:
     if not TOC_FILE.exists():
         errors.append("[TOC] ForeverQuestXP.toc not found")
-        return {}, []
+        return {}, [], []
 
     meta, toc_files = _parse_toc()
     if not toc_files:
         errors.append("[TOC] No Lua files listed in ForeverQuestXP.toc")
-        return meta, []
+        return meta, [], []
+
+    # Verify WoW Forever Interface number & required TOC headers
+    raw_iface = meta.get("Interface", "")
+    iface_ids = [tok.strip() for tok in raw_iface.split(",") if tok.strip()]
+    if not any(re.match(r"^1600\d$", i) for i in iface_ids):
+        errors.append(
+            f"[TOC-FOREVER] ## Interface must include a WoW Forever build ID (e.g. 16001); found '{raw_iface}'"
+        )
+    else:
+        print(f"  [INFO] WoW Forever ## Interface verified: {', '.join(iface_ids)}")
+
+    for req_header in ("Title", "Notes", "Author", "Version", "SavedVariables"):
+        if not meta.get(req_header):
+            errors.append(f"[TOC] Missing required metadata header '## {req_header}:'")
 
     # Check existence and duplicates
     seen = set()
@@ -81,6 +99,7 @@ def check_toc_and_namespaces(errors: List[str], warnings: List[str]) -> tuple[Di
 
     # Namespace & module size checks for each TOC Lua file
     ns_pattern = re.compile(r"^\s*local\s+[A-Za-z0-9_]+\s*,\s*ns\s*=\s*\.\.\.")
+    modules: List[Dict[str, Any]] = []
     print("  [INFO] Module size metrics (ref #2):")
     for rel in toc_files:
         path = REPO_ROOT / rel
@@ -96,13 +115,14 @@ def check_toc_and_namespaces(errors: List[str], warnings: List[str]) -> tuple[Di
         elif loc > WARN_LOC_THRESHOLD:
             status_tag = "WARN"
             warnings.append(f"[SIZE] {rel} has {loc} LOC (>{WARN_LOC_THRESHOLD} LOC modularization target, see #2)")
+        modules.append({"name": rel, "loc": loc, "functions": fn_count, "status": status_tag})
         print(f"         - {rel:<18} {loc:5d} LOC | {fn_count:3d} functions [{status_tag}]")
 
         header_lines = [ln for ln in lines[:10] if ln.strip() and not ln.strip().startswith("--")]
         if not header_lines or not ns_pattern.match(header_lines[0]):
             errors.append(f"[NAMESPACE] {rel} must declare shared addon namespace (`local ..., ns = ...`) at top of file")
 
-    return meta, toc_files
+    return meta, toc_files, modules
 
 
 def check_deploy_sync(toc_files: List[str], errors: List[str], warnings: List[str]) -> None:
@@ -128,7 +148,7 @@ def _extract_version(path: Path, pattern: str) -> Optional[str]:
     return m.group(1) if m else None
 
 
-def check_version_consistency(meta: Dict[str, str], errors: List[str], warnings: List[str]) -> None:
+def check_version_consistency(meta: Dict[str, str], errors: List[str], warnings: List[str]) -> Optional[str]:
     toc_ver = meta.get("Version")
     core_ver = _extract_version(CORE_FILE, r'ns\.VERSION\s*=\s*"([^"]+)"')
     mcp_ver = _extract_version(MCP_FILE, r'SERVER_VERSION\s*=\s*"([^"]+)"')
@@ -152,6 +172,8 @@ def check_version_consistency(meta: Dict[str, str], errors: List[str], warnings:
     present = {v for v in versions.values() if v}
     if len(present) > 1:
         errors.append(f"[VERSION] Version mismatch across repository files: {versions}")
+
+    return core_ver or toc_ver or mcp_ver or readme_ver
 
 
 def check_markdown_links(errors: List[str]) -> int:
@@ -179,14 +201,18 @@ def check_markdown_links(errors: List[str]) -> int:
     return checked
 
 
-def main() -> int:
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description="ForeverQuestXP Level 4: Architecture & Repo Integrity")
+    parser.add_argument("--metrics-out", type=Path, default=None, help="Optional path to write JSON metrics")
+    args = parser.parse_args(argv)
+
     errors: List[str] = []
     warnings: List[str] = []
 
     print("=== ForeverQuestXP Level 4: Architecture & Repo Integrity ===")
-    meta, toc_files = check_toc_and_namespaces(errors, warnings)
+    meta, toc_files, modules = check_toc_and_namespaces(errors, warnings)
     check_deploy_sync(toc_files, errors, warnings)
-    check_version_consistency(meta, errors, warnings)
+    detected_version = check_version_consistency(meta, errors, warnings)
     links_checked = check_markdown_links(errors)
     print(f"  [INFO] Verified {links_checked} internal Markdown/image links")
 
@@ -194,6 +220,28 @@ def main() -> int:
         print(f"  [WARN] {w}")
     for e in errors:
         print(f"  [FAIL] {e}")
+
+    if args.metrics_out is not None:
+        total_loc = sum(int(m["loc"]) for m in modules)
+        largest = max(modules, key=lambda m: int(m["loc"]), default=None)
+        metrics: Dict[str, Any] = {
+            "level": "L4",
+            "passed": len(errors) == 0,
+            "version": detected_version,
+            "modules": modules,
+            "total_loc": total_loc,
+            "max_loc": int(largest["loc"]) if largest else 0,
+            "max_loc_module": str(largest["name"]) if largest else "",
+            "warn_loc_threshold": WARN_LOC_THRESHOLD,
+            "max_loc_ceiling": MAX_LOC_CEILING,
+            "links_checked": links_checked,
+            "errors_count": len(errors),
+            "warnings_count": len(warnings),
+            "errors": errors,
+            "warnings": warnings,
+        }
+        args.metrics_out.parent.mkdir(parents=True, exist_ok=True)
+        args.metrics_out.write_text(json.dumps(metrics, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     if errors:
         print(f"\nArchitecture check FAILED ({len(errors)} error(s), {len(warnings)} warning(s))")
