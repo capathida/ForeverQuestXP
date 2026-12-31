@@ -378,6 +378,19 @@ local function ReadBuff(unit, index)
     return nil
 end
 
+local function IsPlayerBuffSource(bSource)
+    if bSource == "player" then
+        return true
+    end
+    if bSource and UnitIsUnit then
+        local ok, same = pcall(UnitIsUnit, bSource, "player")
+        if ok and same then
+            return true
+        end
+    end
+    return false
+end
+
 local function ReadDebuff(unit, index)
     if C_UnitAuras and C_UnitAuras.GetDebuffDataByIndex then
         local ok, data = pcall(C_UnitAuras.GetDebuffDataByIndex, unit, index)
@@ -695,10 +708,12 @@ function Combat.EvaluateGroupAndState()
 
             if bKey then
                 local rem = (bExp and bExp > now) and (bExp - now) or ((bDur and bDur == 0) and 999 or 0)
-                if bSource == "player" or (not bSource and not inGroup) then
+                if IsPlayerBuffSource(bSource) then
                     myBlessingKey = bKey
                     myBlessingLeft = rem
                 else
+                    -- När bSource är en annan spelare eller nil (t.ex. buff från en Paladin
+                    -- utanför gruppen eller saknad API-källa): anta aldrig eget ägarskap.
                     otherPallyBlessings[bKey] = true
                 end
             end
@@ -721,7 +736,7 @@ function Combat.EvaluateGroupAndState()
                     end
                 end
                 if auraKey then
-                    if bSource == "player" or (not bSource and not inGroup) then
+                    if IsPlayerBuffSource(bSource) then
                         selfHasAura = true
                         selfAuraName = bName
                     else
