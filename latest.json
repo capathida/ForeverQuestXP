@@ -1,13 +1,13 @@
 {
-  "timestamp": "2026-12-31T18:22:53Z",
+  "timestamp": "2026-12-31T18:26:48Z",
   "repo": "capathida/ForeverQuestXP",
-  "sha": "35d37f9fc84e6e5d4f68d09bbb8ba0521be015d4",
-  "short_sha": "35d37f9",
+  "sha": "22c4d31f34dd91c259697fbc2743641b8d6017d4",
+  "short_sha": "22c4d31",
   "ref_name": "main",
   "event_name": "push",
-  "run_id": "53015988470",
-  "run_number": "24",
-  "commit_message": "fix(ui): queue dungeon quest sharing with C_Timer.After (#9) (#25)",
+  "run_id": "53016598490",
+  "run_number": "26",
+  "commit_message": "fix(hud): use FIFO queues in RecordQuestTurnInXP and SyncXP (#10) (#26)",
   "version": "0.16.0",
   "passed_levels": 5,
   "total_levels": 5,
@@ -42,7 +42,7 @@
     "errors": []
   },
   "l4": {
-    "total_loc": 15181,
+    "total_loc": 15272,
     "max_loc": 3391,
     "max_loc_module": "UI.lua",
     "warn_loc_threshold": 1500,
@@ -80,8 +80,8 @@
       },
       {
         "name": "HUD.lua",
-        "loc": 1067,
-        "functions": 28,
+        "loc": 1158,
+        "functions": 32,
         "status": "OK"
       },
       {
@@ -108,7 +108,7 @@
       {
         "name": "Core XP scaling & decay (50k ops)",
         "ok": true,
-        "ms": 43.48,
+        "ms": 77.23,
         "budget_ms": 500,
         "mem_kb": 0.0,
         "budget_kb": 128
@@ -116,7 +116,7 @@
       {
         "name": "Core distance & travel formatting (50k ops)",
         "ok": true,
-        "ms": 61.22,
+        "ms": 99.91,
         "budget_ms": 800,
         "mem_kb": 0.0,
         "budget_kb": 128
@@ -124,7 +124,7 @@
       {
         "name": "HUD XP sync & rolling buckets (5k ops)",
         "ok": true,
-        "ms": 16.98,
+        "ms": 35.93,
         "budget_ms": 800,
         "mem_kb": 65.6,
         "budget_kb": 256
@@ -132,13 +132,13 @@
     ],
     "mcp": {
       "payload_kb": 174.9,
-      "parse_ms": 12.06,
+      "parse_ms": 19.85,
       "parse_budget_ms": 100.0,
       "peak_mem_mb": 1.53,
       "mem_budget_mb": 32.0,
       "parse_ok": true,
-      "tool_avg_ms": 11.95,
-      "tool_sweep_ms": 107.56,
+      "tool_avg_ms": 20.28,
+      "tool_sweep_ms": 182.55,
       "tool_budget_ms": 100.0,
       "tool_ok": true
     },
