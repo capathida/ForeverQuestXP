@@ -1,0 +1,209 @@
+name: Multi-Level Verification
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Valfritt PR-nummer att verifiera direkt mot main (t.ex. 23, 24, 25, 26, 27)"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.workflow }}-${{ inputs.pr_number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  level1-static-analysis:
+    name: "L1: Statisk kodanalys"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.pr_number != '' && format('refs/pull/{0}/merge', inputs.pr_number) || '' }}
+
+      - name: Install Lua 5.1 & Luacheck
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lua5.1 lua-check
+
+      - name: Set up Python & Ruff
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Ruff
+        run: pip install --quiet ruff
+
+      - name: Lua 5.1 syntax check (luac5.1 -p)
+        run: |
+          for f in *.lua; do
+            luac5.1 -p "$f"
+            echo "  [OK] $f"
+          done
+
+      - name: Luacheck critical gate (globals, syntax, unreachable code)
+        run: luacheck *.lua --no-color --codes --ignore 2 3 581
+
+      - name: Luacheck hygiene audit (advisory unused vars)
+        run: |
+          set +e
+          OUTPUT=$(luacheck *.lua --no-color --codes --only 2 3 581 --formatter plain)
+          COUNT=$(printf "%s\n" "$OUTPUT" | grep -c "(W" || true)
+          echo "Advisory Luacheck hygiene warnings: $COUNT"
+          {
+            echo "### L1: Statisk kodanalys"
+            echo "- \`luac5.1 -p\`: Pass"
+            echo "- \`luacheck\` (kritiska regler & WoW-globaler): Pass"
+            echo "- \`luacheck\` kodhygien-varningar (ej blockerande): **$COUNT**"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Python Ruff static analysis
+        run: ruff check mcp_server scripts tests
+
+  level2-tests:
+    name: "L2: Enhets- & regressionstester"
+    needs: level1-static-analysis
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.pr_number != '' && format('refs/pull/{0}/merge', inputs.pr_number) || '' }}
+
+      - name: Install Lua 5.1
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lua5.1
+
+      - name: Set up Python & Pytest
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Pytest
+        run: pip install --quiet pytest
+
+      - name: Run Lua 5.1 unit & regression tests
+        run: lua5.1 tests/lua/run_lua_tests.lua
+
+      - name: Run Python MCP server tests
+        run: pytest tests/python/
+
+  level3-security:
+    name: "L3: Säkerhet & WoW Taint"
+    needs: level1-static-analysis
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.pr_number != '' && format('refs/pull/{0}/merge', inputs.pr_number) || '' }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Ruff (Bandit S-rules)
+        run: pip install --quiet ruff
+
+      - name: Python security lint (Ruff Bandit rules)
+        run: ruff check --select S mcp_server scripts
+
+      - name: Run Security & WoW Combat Taint Analyzer
+        run: python3 scripts/verify/check_security.py
+
+  level4-architecture:
+    name: "L4: Arkitektur & Repo-integritet"
+    needs: level1-static-analysis
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.pr_number != '' && format('refs/pull/{0}/merge', inputs.pr_number) || '' }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run Architecture & Repo Integrity Guardrails
+        run: python3 scripts/verify/check_architecture.py
+
+  level5-performance:
+    name: "L5: Prestanda & Minne"
+    needs: level1-static-analysis
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.pr_number != '' && format('refs/pull/{0}/merge', inputs.pr_number) || '' }}
+
+      - name: Install Lua 5.1
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lua5.1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run Performance & Memory Benchmarks
+        run: python3 scripts/verify/check_performance.py
+
+  verification-summary:
+    name: "Verification Summary"
+    if: always()
+    needs:
+      - level1-static-analysis
+      - level2-tests
+      - level3-security
+      - level4-architecture
+      - level5-performance
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish multi-level verification summary
+        env:
+          L1: ${{ needs.level1-static-analysis.result }}
+          L2: ${{ needs.level2-tests.result }}
+          L3: ${{ needs.level3-security.result }}
+          L4: ${{ needs.level4-architecture.result }}
+          L5: ${{ needs.level5-performance.result }}
+        run: |
+          icon() {
+            case "$1" in
+              success) echo "✅ Pass" ;;
+              skipped) echo "⏭️ Skipped" ;;
+              *)       echo "❌ $1" ;;
+            esac
+          }
+          {
+            echo "## ForeverQuestXP — Flerstegsverifiering"
+            echo ""
+            echo "| Nivå | Kontroll | Resultat |"
+            echo "| :--- | :--- | :--- |"
+            echo "| **Nivå 1** | Statisk kodanalys (\`luac5.1\`, \`luacheck\`, \`ruff\`) | $(icon "$L1") |"
+            echo "| **Nivå 2** | Enhets- & regressionstester (Lua 5.1 + Pytest MCP) | $(icon "$L2") |"
+            echo "| **Nivå 3** | Säkerhet & WoW Taint (Bandit, Read-Only, CombatLockdown) | $(icon "$L3") |"
+            echo "| **Nivå 4** | Arkitektur & Repo-integritet (TOC, Namespace, Deploy, Version) | $(icon "$L4") |"
+            echo "| **Nivå 5** | Prestanda & Minne (Lua & MCP benchmarks, Event throttling) | $(icon "$L5") |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$L1" != "success" ] || [ "$L2" != "success" ] || [ "$L3" != "success" ] || [ "$L4" != "success" ] || [ "$L5" != "success" ]; then
+            echo "One or more verification levels failed."
+            exit 1
+          fi
+          echo "All 5 verification levels passed!"
