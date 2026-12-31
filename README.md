@@ -9,6 +9,12 @@
 [![QuestieDB](https://img.shields.io/badge/QuestieDB-Optional-2a9d8f?style=for-the-badge)](docs/FEATURES.md)
 [![MCP-Server](https://img.shields.io/badge/MCP--Server-Inkluderad-9b5de5?style=for-the-badge)](docs/MCP_SETUP.md)
 
+[![Multi-Level Verification](https://github.com/capathida/ForeverQuestXP/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/capathida/ForeverQuestXP/actions/workflows/verify.yml)
+[![Tests](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fcapathida%2FForeverQuestXP%2Fgh-pages%2Fbadges%2Ftests.json&style=flat-square)](https://capathida.github.io/ForeverQuestXP/)
+[![Luacheck Hygiene](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fcapathida%2FForeverQuestXP%2Fgh-pages%2Fbadges%2Fhygiene.json&style=flat-square)](https://capathida.github.io/ForeverQuestXP/)
+[![MCP Parse](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fcapathida%2FForeverQuestXP%2Fgh-pages%2Fbadges%2Fmcp-perf.json&style=flat-square)](https://capathida.github.io/ForeverQuestXP/)
+[![CI Dashboard](https://img.shields.io/badge/CI%20Dashboard-Live%20Metrics-1f6feb?style=flat-square&logo=githubactions&logoColor=white)](https://capathida.github.io/ForeverQuestXP/)
+
 Slipp Alt-Tab, spretiga quest-rutter och missade uppgraderingar. ForeverQuestXP räknar ut vilka quests du ska göra ihop för högst XP/timme, hittar gear-uppgraderingar i väskorna och på AH med 1 klick, bygger en smart craft- och säljplan för Mining, Engineering & First Aid (bag + bank) — och ger Paladins en helt taint-fri 1-klicks strids-HUD för Blessings, Dispel och roll-sets.
 
 </div>
