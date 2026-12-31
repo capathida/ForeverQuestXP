@@ -13,7 +13,7 @@ Slipp Alt-Tab, spretiga quest-rutter och missade uppgraderingar. ForeverQuestXP 
 
 <br />
 
-<img src="docs/images/hero.png" alt="ForeverQuestXP i World of Warcraft: Forever" width="850" />
+<img src="docs/images/hero.jpg" alt="ForeverQuestXP i World of Warcraft: Forever" width="850" />
 
 </div>
 
@@ -50,6 +50,8 @@ Slipp Alt-Tab, spretiga quest-rutter och missade uppgraderingar. ForeverQuestXP 
 
 ---
 
+<!-- Avkommentera nedanstående sektion när docs/images/tab-active.png och docs/images/pally-hud.gif har lagts till:
+
 ## En snabb titt inuti addonet
 
 <table>
@@ -66,6 +68,7 @@ Slipp Alt-Tab, spretiga quest-rutter och missade uppgraderingar. ForeverQuestXP 
 </table>
 
 ---
+-->
 
 ## De 9 flikarna i `/fqxp`
 
