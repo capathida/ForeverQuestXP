@@ -1,19 +1,15 @@
 <div align="center">
 
-# ForeverQuestXP
+<img src="docs/images/hero.jpg" alt="ForeverQuestXP — Din in-game leveling-coach för World of Warcraft: Forever" width="850" />
 
-**Din in-game leveling-coach och allt-i-ett-assistent för World of Warcraft: Forever.**
-
-Slipp Alt-Tab, spretiga quest-rutter och missade uppgraderingar. ForeverQuestXP räknar ut vilka quests du ska göra ihop för högst XP/timme, hittar gear-uppgraderingar i väskorna och på AH med 1 klick, bygger en smart craft- och säljplan för Mining, Engineering & First Aid (bag + bank) — och ger Paladins en helt taint-fri 1-klicks strids-HUD för Blessings, Dispel och roll-sets.
+### Din in-game leveling-coach och allt-i-ett-assistent för World of Warcraft: Forever
 
 [![Version](https://img.shields.io/badge/Version-v0.16.0-4cc9f0?style=for-the-badge)](ForeverQuestXP.toc)
 [![WoW Forever](https://img.shields.io/badge/WoW%20Forever-16001-f4a261?style=for-the-badge)](ForeverQuestXP.toc)
 [![QuestieDB](https://img.shields.io/badge/QuestieDB-Optional-2a9d8f?style=for-the-badge)](docs/FEATURES.md)
 [![MCP-Server](https://img.shields.io/badge/MCP--Server-Inkluderad-9b5de5?style=for-the-badge)](docs/MCP_SETUP.md)
 
-<br />
-
-<img src="docs/images/hero.jpg" alt="ForeverQuestXP i World of Warcraft: Forever" width="850" />
+Slipp Alt-Tab, spretiga quest-rutter och missade uppgraderingar. ForeverQuestXP räknar ut vilka quests du ska göra ihop för högst XP/timme, hittar gear-uppgraderingar i väskorna och på AH med 1 klick, bygger en smart craft- och säljplan för Mining, Engineering & First Aid (bag + bank) — och ger Paladins en helt taint-fri 1-klicks strids-HUD för Blessings, Dispel och roll-sets.
 
 </div>
 
