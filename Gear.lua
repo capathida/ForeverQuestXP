@@ -235,13 +235,17 @@ local STAT_LABELS = {
     { key = "RESISTANCE0_NAME",              short = "Armor" },
 }
 
+local IsSecret = issecretvalue or function() return false end
+
 local function GetPlayerClassProfile()
-    local _, token = UnitClass and UnitClass("player") or nil, nil
+    local token = "PALADIN"
     if UnitClass then
         local _, ct = UnitClass("player")
-        token = ct
+        if ct and not IsSecret(ct) then
+            token = ct
+        end
     end
-    return CLASS_PROFILES[token or "PALADIN"] or CLASS_PROFILES.PALADIN, token or "PALADIN"
+    return CLASS_PROFILES[token] or CLASS_PROFILES.PALADIN, token
 end
 
 local function SafeItemInfoInstant(itemIDOrLink)
@@ -351,6 +355,7 @@ end
 -- Poängsätter vapen efter verklig DPS + långsam 2H-svinghastighet (avgörande för Paladin Seal of Command / Warrior / Shaman!)
 local function AdjustWeaponEffectiveIlvl(baseEffIlvl, equipLoc, statsTable, classToken)
     if type(statsTable) ~= "table" then return baseEffIlvl end
+    if issecretvalue and issecretvalue(classToken) then classToken = nil end
     local dps = tonumber(statsTable["DPS"]) or 0
     local spd = tonumber(statsTable["Speed"]) or 0
     local adjusted = baseEffIlvl
@@ -622,6 +627,7 @@ local function GetBagItemLink(bag, slot)
 end
 
 local function ScanBagsForUpgrades(slots, profile, playerLevel, primaryArmor, classToken)
+    if issecretvalue and issecretvalue(classToken) then classToken = nil end
     for _, sl in ipairs(slots) do
         sl.bagUpgrades = {}
         sl.bestBagUpgrade = nil
@@ -1851,7 +1857,7 @@ function Gear.EvaluateLootItem(itemID, itemLink)
 end
 
 function Gear.HandleLootMessage(msg)
-    if type(msg) ~= "string" then return end
+    if msg == nil or (issecretvalue and issecretvalue(msg)) or type(msg) ~= "string" then return end
     if ns.globalDB and ns.globalDB.settings and ns.globalDB.settings.lootAlert == false then
         return
     end
