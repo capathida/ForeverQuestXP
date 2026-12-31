@@ -3181,6 +3181,9 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
         end
 
     elseif event == "PLAYER_EQUIPMENT_CHANGED" or event == "BAG_UPDATE_DELAYED" then
+        if event == "PLAYER_EQUIPMENT_CHANGED" and ns.Gear and ns.Gear.OnEquipmentChanged then
+            ns.Gear.OnEquipmentChanged(arg1, arg2)
+        end
         ScheduleBagAndProfScan(event == "PLAYER_EQUIPMENT_CHANGED")
 
     elseif event == "BANKFRAME_OPENED" or event == "PLAYERBANKSLOTS_CHANGED" then
