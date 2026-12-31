@@ -1,0 +1,81 @@
+# Verifiering & Testning för WoW: Forever (`16001`)
+
+Det här dokumentet beskriver både den **automatiska 5-stegsverifieringen** (CI + lokalt) och **in-game-verifiering** specifikt anpassad för **World of Warcraft: Forever** (`Interface: 16001`, Mainline/Midnight 12.1.5-arkitektur med *Secret Values*).
+
+---
+
+## 1. Automatisk verifiering (CI & lokalt)
+
+Varje PR och push till `main` kör [`.github/workflows/verify.yml`](../.github/workflows/verify.yml) i fem nivåer:
+
+| Nivå | Vad som verifieras | Verktyg |
+| :--- | :--- | :--- |
+| **L1 — Statisk kodanalys** | Lua 5.1-syntax, globala variabler, onåbar kod, Python-lint | `luac5.1 -p`, `luacheck`, `ruff` |
+| **L2 — Enhets-, regression- & Secret Value-tester** | XP-kurvor, HUD-rollover, CombatLockdown, MCP-server + **WoW Forever Secret Values runtime-simulering** (`secretwrap`, `C_Secrets`, hemliga auror/cooldowns/identitet/loot-chatt) | `lua5.1 tests/lua/run_lua_tests.lua`, `pytest tests/python/` |
+| **L3 — Säkerhet, Secret Values & WoW Taint** | Full dataflödesanalys av Midnight/Forever Secret Values (`--strict --conditional=warn`), förbjudna API:er (`COMBAT_LOG_EVENT_UNFILTERED`, `ReloadUI`, borttagna tooltip-hooks, `GetBuildInfo >= 100000`-fällan), Blizzard Add-On Policy, CombatLockdown-guards, MCP read-only AST & Bandit | `Booyaka101/wow-secret-lint`, `ruff --select S`, `scripts/verify/check_security.py` |
+| **L4 — Arkitektur & Repo-integritet** | `## Interface: 16001`, TOC-headers & laddningsordning, `local ..., ns = ...`, `deploy.ps1`-synk, versionskonsistens, modulstorlekar, Markdown-länkar | `scripts/verify/check_architecture.py` |
+| **L5 — Prestanda & Minne** | Lua 5.1-mikrobenchmarks (tid & GC-minne), MCP-parser (~500 KB snapshot), `C_Timer`-throttling och `OnUpdate`-audit | `scripts/verify/check_performance.py`, `tests/lua/bench_lua.lua` |
+
+### Kör hela verifieringen lokalt
+
+```bash
+python3 scripts/verify/run_all.py
+```
+
+*(Kör automatiskt L1–L5 inklusive `npx wow-secret-lint . --strict --conditional=warn` om Node.js finns installerat.)*
+
+---
+
+## 2. In-game-verifiering på WoW: Forever
+
+Automatiska tester täcker kod, dataflöde och mockade Secret Values, men följande bör alltid röktestas direkt i **WoW: Forever**-klienten före större release:
+
+### A. Aktivera fel- och taint-loggning
+Installera **`!BugTabs Forever`** (eller **`BugGrabber` + `BugSack`**) och slå på:
+
+```lua
+/console scriptErrors 1
+/console taintLog 1
+```
+
+*(Använd `/console taintLog 2` vid djupare felsökning och kontrollera `Logs/taint.log` efter sessionen. Kom ihåg att klienten pausar felrapportering efter 100 Lua-fel i en session.)*
+
+### B. Simulera Midnight/Forever-restriktioner utan boss-pull
+Blizzards inbyggda restriktions-CVars låter dig testa Secret Values och combat/instans-lockdown var som helst i världen:
+
+```lua
+-- Slå PÅ restriktioner för röktest
+/run C_CVar.SetCVar("addonCombatRestrictionsForced", 1)
+/run C_CVar.SetCVar("addonEncounterRestrictionsForced", 1)
+/run C_CVar.SetCVar("addonMapRestrictionsForced", 1)
+/run C_CVar.SetCVar("addonChatRestrictionsForced", 1)
+```
+
+Verifiera att följande fungerar utan ett enda Lua-fel eller taint-varning:
+1. Öppna och stäng huvudfönstret med `/fqxp` samt **ESC**.
+2. Byt flikar (Aktiva, Serier, Zon, Gear, Yrken, Strid) och hovra tooltips.
+3. Visa/uppdatera **HUD** och **Combat/Blessing-kortet** medan `addonCombatRestrictionsForced = 1` (inga falska "SAKNAR AURA / SEAL"-larm och inga `SetAttribute`-fel).
+4. Kör `/fqxp debug` och verifiera utskriften.
+5. Stäng AV restriktions-CVars efter testet:
+
+```lua
+-- Återställ efter test
+/run C_CVar.SetCVar("addonCombatRestrictionsForced", 0)
+/run C_CVar.SetCVar("addonEncounterRestrictionsForced", 0)
+/run C_CVar.SetCVar("addonMapRestrictionsForced", 0)
+/run C_CVar.SetCVar("addonChatRestrictionsForced", 0)
+```
+
+*(Tips: Addonet **Addon Restriction Tester** (`/art`) ger kryssrutor för alla sex CVars direkt i spelet.)*
+
+### C. Prestanda- & CPU-kontroll (`C_AddOnProfiler`)
+Kontrollera addonets faktiska CPU-tid i spelet (eller direkt i `!BugTabs Forever`):
+
+```lua
+/run local p = C_AddOnProfiler; if p then print("FQXP peak ms:", p.GetAddOnMetric("ForeverQuestXP", Enum.AddOnProfilerMetric.PeakTime), "avg ms:", p.GetAddOnMetric("ForeverQuestXP", Enum.AddOnProfilerMetric.SessionAverageTime)) end
+```
+
+### D. Rekommenderade community-verktyg för manuell QA
+* **`!BugTabs Forever`** — fångar Lua-fel, taint och visar CPU-tid per addon via `C_AddOnProfiler`.
+* **`CheckThat`** — steg-för-steg-checklista inne i WoW Forever som överlever `/reload`.
+* **`Forever UI Studio`** — pixel- och ankarpunktsinspektor mot Forever:s native UI.

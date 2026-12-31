@@ -1,0 +1,219 @@
+"""ForeverQuestXP Level 2: Unit tests for verification report & dashboard generator."""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from typing import Any, Dict
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO_ROOT / "scripts" / "verify"))
+
+import generate_report as gr  # noqa: E402
+
+
+def _write_sample_metrics(metrics_dir: Path, nested: bool = False) -> None:
+    payloads: Dict[str, Dict[str, Any]] = {
+        "l1": {
+            "level": "L1",
+            "lua_files_checked": 7,
+            "luac_ok": True,
+            "luacheck_critical_ok": True,
+            "luacheck_hygiene_warnings": 14,
+            "ruff_ok": True,
+        },
+        "l2": {
+            "level": "L2",
+            "lua_passed": 12,
+            "lua_failed": 0,
+            "python_passed": 18,
+            "python_failed": 0,
+        },
+        "l3": {
+            "level": "L3",
+            "passed": True,
+            "bandit_status": "pass",
+            "files_scanned": 24,
+            "lua_files_checked": 7,
+            "errors_count": 0,
+            "warnings_count": 1,
+            "errors": [],
+            "warnings": ["[WOW-TAINT-ADVISORY] Example warning"],
+        },
+        "l4": {
+            "level": "L4",
+            "passed": True,
+            "version": "0.16.0",
+            "modules": [
+                {"name": "UI.lua", "loc": 3500, "functions": 90, "status": "WARN"},
+                {"name": "Core.lua", "loc": 1200, "functions": 35, "status": "OK"},
+            ],
+            "total_loc": 4700,
+            "max_loc": 3500,
+            "max_loc_module": "UI.lua",
+            "warn_loc_threshold": 1500,
+            "max_loc_ceiling": 4000,
+            "links_checked": 10,
+            "errors_count": 0,
+            "warnings_count": 1,
+            "errors": [],
+            "warnings": ["[SIZE] UI.lua has 3500 LOC"],
+        },
+        "l5": {
+            "level": "L5",
+            "passed": True,
+            "lua_benchmarks": [
+                {"name": "Core XP scaling & decay (50k ops)", "ok": True, "ms": 42.5, "budget_ms": 500, "mem_kb": 12.0, "budget_kb": 128},
+                {"name": "Core distance & travel formatting (50k ops)", "ok": True, "ms": 65.1, "budget_ms": 800, "mem_kb": 8.5, "budget_kb": 128},
+                {"name": "HUD XP sync & rolling buckets (5k ops)", "ok": True, "ms": 31.2, "budget_ms": 800, "mem_kb": 24.0, "budget_kb": 256},
+            ],
+            "mcp": {
+                "payload_kb": 240.5,
+                "parse_ms": 6.42,
+                "parse_budget_ms": 100.0,
+                "peak_mem_mb": 2.15,
+                "mem_budget_mb": 32.0,
+                "parse_ok": True,
+                "tool_avg_ms": 3.18,
+                "tool_sweep_ms": 28.62,
+                "tool_budget_ms": 100.0,
+                "tool_ok": True,
+            },
+            "errors_count": 0,
+            "warnings_count": 0,
+            "errors": [],
+            "warnings": [],
+        },
+    }
+    for key, data in payloads.items():
+        target = (metrics_dir / f"metrics-{key}" / f"{key}.json") if nested else (metrics_dir / f"{key}.json")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(data), encoding="utf-8")
+
+
+def test_generate_summary_pr_comment_and_dashboard(tmp_path: Path) -> None:
+    metrics_dir = tmp_path / "metrics"
+    _write_sample_metrics(metrics_dir, nested=True)
+
+    summary_path = tmp_path / "summary.md"
+    pr_path = tmp_path / "pr_comment.md"
+    site_dir = tmp_path / "site"
+
+    rc = gr.main(
+        [
+            "--metrics-dir",
+            str(metrics_dir),
+            "--l1-result",
+            "success",
+            "--l2-result",
+            "success",
+            "--l3-result",
+            "success",
+            "--l4-result",
+            "success",
+            "--l5-result",
+            "success",
+            "--repo",
+            "capathida/ForeverQuestXP",
+            "--sha",
+            "abcdef1234567890",
+            "--ref-name",
+            "main",
+            "--event-name",
+            "push",
+            "--run-id",
+            "1001",
+            "--run-number",
+            "42",
+            "--commit-message",
+            "ci: visualize pipeline </script> safely",
+            "--timestamp",
+            "2026-12-31T15:00:00Z",
+            "--summary-out",
+            str(summary_path),
+            "--pr-comment-out",
+            str(pr_path),
+            "--site-out",
+            str(site_dir),
+        ]
+    )
+    assert rc == 0
+
+    summary_text = summary_path.read_text(encoding="utf-8")
+    assert "```mermaid" in summary_text
+    assert "5/5 Pass" in summary_text
+    assert "**30 pass**" in summary_text
+    assert "UI.lua" in summary_text
+    assert "MCP parse 6.42 ms / 2.15 MB" in summary_text
+
+    pr_text = pr_path.read_text(encoding="utf-8")
+    assert pr_text.startswith(gr.PR_COMMENT_MARKER)
+    assert "```mermaid" not in pr_text
+    assert "5/5 Pass" in pr_text
+
+    # Site outputs & Shields.io endpoint badges
+    assert (site_dir / ".nojekyll").exists()
+    html = (site_dir / "index.html").read_text(encoding="utf-8")
+    assert "</script> safely" not in html
+    assert "<\\/script> safely" in html
+
+    history = json.loads((site_dir / "history.json").read_text(encoding="utf-8"))
+    assert len(history) == 1
+    assert history[0]["l2"]["total_passed"] == 30
+    assert history[0]["l4"]["max_loc_module"] == "UI.lua"
+
+    for badge_name in ("status.json", "tests.json", "hygiene.json", "mcp-perf.json"):
+        badge = json.loads((site_dir / "badges" / badge_name).read_text(encoding="utf-8"))
+        assert badge["schemaVersion"] == 1
+        assert badge["label"]
+        assert badge["message"]
+        assert badge["color"]
+
+    tests_badge = json.loads((site_dir / "badges" / "tests.json").read_text(encoding="utf-8"))
+    assert tests_badge["message"] == "30 passing"
+    assert tests_badge["color"] == "2ea043"
+
+
+def test_history_deduplicates_run_id_and_handles_missing_metrics(tmp_path: Path) -> None:
+    empty_metrics = tmp_path / "empty"
+    empty_metrics.mkdir()
+    site_dir = tmp_path / "site"
+    site_dir.mkdir()
+    (site_dir / "history.json").write_text(
+        json.dumps([{"run_id": "2001", "short_sha": "1111111"}, {"run_id": "2002", "short_sha": "2222222"}]),
+        encoding="utf-8",
+    )
+
+    rc = gr.main(
+        [
+            "--metrics-dir",
+            str(empty_metrics),
+            "--l1-result",
+            "failure",
+            "--l2-result",
+            "skipped",
+            "--l3-result",
+            "skipped",
+            "--l4-result",
+            "skipped",
+            "--l5-result",
+            "skipped",
+            "--sha",
+            "3333333444444",
+            "--run-id",
+            "2002",
+            "--site-out",
+            str(site_dir),
+        ]
+    )
+    assert rc == 0
+
+    history = json.loads((site_dir / "history.json").read_text(encoding="utf-8"))
+    assert len(history) == 2
+    assert history[-1]["short_sha"] == "3333333"
+    assert history[-1]["passed_levels"] == 0
+
+    status_badge = json.loads((site_dir / "badges" / "status.json").read_text(encoding="utf-8"))
+    assert status_badge["message"] == "0/5 Pass"
+    assert status_badge["color"] == "f85149"

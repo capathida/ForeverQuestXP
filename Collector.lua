@@ -53,18 +53,20 @@ local function HasBitOverlap(mask, playerBit)
     return false
 end
 
+local IsSecret = issecretvalue or function() return false end
+
 local function GetPlayerRaceAndClassBits()
     local raceBit, classBit = 0, 0
     if UnitRace then
         local _, _, raceID = UnitRace("player")
-        if type(raceID) == "number" and raceID >= 1 then
+        if raceID and not IsSecret(raceID) and type(raceID) == "number" and raceID >= 1 then
             raceBit = (DB.GetPlayerRaceMask and DB.GetPlayerRaceMask(raceID))
                 or (2 ^ (raceID - 1))
         end
     end
     if UnitClass then
         local _, _, classID = UnitClass("player")
-        if type(classID) == "number" and classID >= 1 and classID <= 31 then
+        if classID and not IsSecret(classID) and type(classID) == "number" and classID >= 1 and classID <= 31 then
             classBit = (bit and bit.lshift) and bit.lshift(1, classID - 1) or (2 ^ (classID - 1))
         end
     end
@@ -1187,7 +1189,7 @@ end
 local function ExtractNpcIdFromUnit(unit)
     if not UnitGUID then return nil end
     local ok, guid = pcall(UnitGUID, unit)
-    if not ok or type(guid) ~= "string" then return nil end
+    if not ok or not guid or (issecretvalue and issecretvalue(guid)) or type(guid) ~= "string" then return nil end
     local npcID = string.match(guid, "^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-")
     return npcID and tonumber(npcID) or nil
 end
@@ -2426,7 +2428,8 @@ local function StripColorCodes(str)
 end
 
 local function EscapeJSON(str)
-    str = tostring(str or "")
+    if str == nil or (issecretvalue and issecretvalue(str)) then return "" end
+    str = tostring(str)
     str = string.gsub(str, "\\", "\\\\")
     str = string.gsub(str, '"', '\\"')
     str = string.gsub(str, "\n", "\\n")
@@ -2440,7 +2443,8 @@ end
 function Collector.WriteMCPSnapshot()
     if not ns.charDB then return end
 
-    local name = UnitName and UnitName("player") or "Unknown"
+    local rawName = UnitName and UnitName("player") or nil
+    local name = (rawName and not (issecretvalue and issecretvalue(rawName))) and rawName or "Unknown"
     local liveRealm = GetRealmName and GetRealmName() or ""
     if liveRealm ~= "" then
         API._lastRealmName = liveRealm
@@ -2449,11 +2453,13 @@ function Collector.WriteMCPSnapshot()
     local className, classToken = "Unknown", "UNKNOWN"
     if UnitClass then
         local cn, ct = UnitClass("player")
-        if cn then className = cn end
-        if ct then classToken = ct end
+        if cn and not (issecretvalue and issecretvalue(cn)) then className = cn end
+        if ct and not (issecretvalue and issecretvalue(ct)) then classToken = ct end
     end
-    local race = UnitRace and UnitRace("player") or "Unknown"
-    local faction = UnitFactionGroup and UnitFactionGroup("player") or "Neutral"
+    local rawRace = UnitRace and UnitRace("player") or nil
+    local race = (rawRace and not (issecretvalue and issecretvalue(rawRace))) and rawRace or "Unknown"
+    local rawFaction = UnitFactionGroup and UnitFactionGroup("player") or nil
+    local faction = (rawFaction and not (issecretvalue and issecretvalue(rawFaction))) and rawFaction or "Neutral"
     local pPos = API.GetPlayerWorldPos() or API._lastValidPlayerPos or {}
     local zone = (GetRealZoneText and GetRealZoneText()) or ""
     if zone == "" and pPos.zoneName then zone = pPos.zoneName end

@@ -1,0 +1,79 @@
+name: CodeQL Security Analysis
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    # Kör varje måndag kl. 03:17 UTC (utanför hel timme enligt GitHubs rekommendation)
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+jobs:
+  analyze:
+    name: "CodeQL (${{ matrix.language }})"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: actions
+            build-mode: none
+          - language: python
+            build-mode: none
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          queries: security-extended
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:${{ matrix.language }}"
+
+  ruff-bandit-sarif:
+    name: "Ruff Bandit SARIF"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install Ruff
+        run: pip install --quiet ruff
+
+      - name: Run Ruff Bandit (SARIF)
+        run: |
+          ruff check --select S --output-format=sarif --output-file=ruff-bandit.sarif mcp_server scripts
+
+      - name: Upload Ruff Bandit SARIF to GitHub Code Scanning
+        if: always() && hashFiles('ruff-bandit.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: ruff-bandit.sarif
+          category: "ruff-bandit"
