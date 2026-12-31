@@ -123,22 +123,66 @@ def check_lua_security_and_taint(errors: List[str], warnings: List[str]) -> int:
         ("RunScript", re.compile(r"\bRunScript\s*\(")),
         ("dofile", re.compile(r"\bdofile\s*\(")),
         ("loadfile", re.compile(r"\bloadfile\s*\(")),
+        ("ReloadUI", re.compile(r"\bReloadUI\s*\(")),
     ]
+    combat_log_reg_pat = re.compile(r"""RegisterEvent\s*\(\s*["']COMBAT_LOG_EVENT(?:_UNFILTERED)?["']\s*\)""")
+    removed_tooltip_hook_pat = re.compile(
+        r"""(?:HookScript|SetScript)\s*\(\s*["']OnTooltipSet(?:Unit|Item|Spell|Quest)["']"""
+    )
+    version_trap_pat = re.compile(r"""GetBuildInfo\s*\(\s*\)[\s\S]{0,60}>=?\s*100000\b""")
+    obfuscation_pat = re.compile(r"""string\.char\s*\(\s*(?:\d+\s*,\s*){10,}\d+\s*\)""")
+    secret_sensitive_api_pat = re.compile(
+        r"""\b(?:UnitHealth|UnitHealthMax|UnitPower|UnitPowerMax|UnitPowerType|UnitClass|UnitRace|UnitName|UnitGUID|UnitGroupRolesAssigned|UnitCreatureType|UnitCastingInfo|UnitChannelInfo|UnitThreatSituation|C_UnitAuras|GetSpellCooldown)\b"""
+    )
 
     for path in lua_files:
-        lines = path.read_text(encoding="utf-8").splitlines()
+        full_src = path.read_text(encoding="utf-8")
+        lines = full_src.splitlines()
         func_name = "<top-level>"
         func_has_combat_guard = False
+        file_touches_secret_api = False
 
         for lineno, raw_line in enumerate(lines, start=1):
             code = _strip_lua_comments(raw_line)
 
-            # 1. Ban unsafe dynamic execution
+            # 1. Ban unsafe dynamic execution & protected ReloadUI() (blocked on WoW Forever)
             for label, pat in banned_lua_calls:
                 if pat.search(code):
-                    errors.append(f"[LUA-SECURITY] Forbidden dynamic execution '{label}' in {path.name}:{lineno}")
+                    errors.append(
+                        f"[LUA-SECURITY] Forbidden/protected call '{label}()' in {path.name}:{lineno}"
+                    )
 
-            # 2. Track function scope for InCombatLockdown() taint guards around SetAttribute
+            # 2. Ban COMBAT_LOG_EVENT(_UNFILTERED) registration (errors on WoW Forever / Midnight 12.0+)
+            if combat_log_reg_pat.search(code):
+                errors.append(
+                    f"[WOW-FOREVER] Forbidden COMBAT_LOG_EVENT registration in {path.name}:{lineno} "
+                    "(throws Lua error on WoW Forever 16001 / Midnight)"
+                )
+
+            # 3. Ban removed Midnight tooltip script hooks without HasScript guard
+            if removed_tooltip_hook_pat.search(code) and "HasScript" not in code:
+                errors.append(
+                    f"[WOW-FOREVER] Removed Midnight tooltip hook in {path.name}:{lineno} "
+                    "(guard with HasScript or use TooltipDataProcessor)"
+                )
+
+            # 4. Flag WoW Forever version-check trap (GetBuildInfo interface is 16001, not >= 100000)
+            if version_trap_pat.search(code):
+                errors.append(
+                    f"[WOW-FOREVER] Version-check trap in {path.name}:{lineno}: "
+                    "WoW Forever returns interface 16001 (< 100000); use WOW_PROJECT_ID or feature detection"
+                )
+
+            # 5. Blizzard UI Add-On Policy: no obfuscated string.char payloads
+            if obfuscation_pat.search(code):
+                errors.append(
+                    f"[BLIZZARD-POLICY] Potential obfuscated string.char() payload in {path.name}:{lineno}"
+                )
+
+            if secret_sensitive_api_pat.search(code):
+                file_touches_secret_api = True
+
+            # 6. Track function scope for InCombatLockdown() taint guards around SetAttribute
             fn_match = re.match(r"^\s*(?:local\s+)?function\s+([A-Za-z0-9_.:]+)", code)
             if fn_match:
                 func_name = fn_match.group(1)
@@ -153,26 +197,34 @@ def check_lua_security_and_taint(errors: List[str], warnings: List[str]) -> int:
                     "without prior InCombatLockdown() guard in the same function"
                 )
 
-            # 3. Verify SecureActionButtonTemplate is never parented directly to main UI.frame
+            # 7. Verify SecureActionButtonTemplate is never parented directly to main UI.frame
             if "SecureActionButtonTemplate" in code and "UI.frame" in code:
                 errors.append(
                     f"[WOW-TAINT] SecureActionButtonTemplate parented to UI.frame in {path.name}:{lineno} "
                     "(risks ESC-close taint)"
                 )
 
-            # 4. Warn if UISpecialFrames is mutated directly (can cause combat taint on ESC)
+            # 8. Warn if UISpecialFrames is mutated directly (can cause combat taint on ESC)
             if "UISpecialFrames" in code and "tinsert" in code:
                 warnings.append(
                     f"[WOW-TAINT-ADVISORY] UISpecialFrames mutation in {path.name}:{lineno} "
                     "— verify secure frames are detached"
                 )
 
-    # 5. Verify Combat.lua retains Midnight-API issecretvalue() guard
+        # 9. Any addon file touching Secret-Value-capable APIs should import/use issecretvalue
+        if file_touches_secret_api and "issecretvalue" not in full_src and "canaccessvalue" not in full_src:
+            warnings.append(
+                f"[WOW-FOREVER] {path.name} calls secret-capable unit/combat APIs without an issecretvalue() guard"
+            )
+
+    # 10. Verify Combat.lua retains Midnight/Forever issecretvalue() + C_Secrets + InCombatLockdown guards
     combat_path = REPO_ROOT / "Combat.lua"
     if combat_path.exists():
         combat_src = combat_path.read_text(encoding="utf-8")
         if "issecretvalue" not in combat_src:
             errors.append("[WOW-TAINT] Combat.lua is missing Midnight-API issecretvalue() guard")
+        if "C_Secrets" not in combat_src:
+            errors.append("[WOW-FOREVER] Combat.lua is missing C_Secrets restriction predicate checks")
         if "SecureActionButtonTemplate" in combat_src and "InCombatLockdown" not in combat_src:
             errors.append("[WOW-TAINT] Combat.lua uses SecureActionButtonTemplate without InCombatLockdown()")
 

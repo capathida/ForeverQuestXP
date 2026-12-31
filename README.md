@@ -85,6 +85,7 @@ Slipp Alt-Tab, spretiga quest-rutter och missade uppgraderingar. ForeverQuestXP 
 - 📖 **[Alla funktioner & HUD-guider (`docs/FEATURES.md`)](docs/FEATURES.md)** – Detaljerad genomgång av alla 9 flikar, Leveling HUD och Pally Coach HUD.
 - ⌨️ **[Komplett kommandoreferens (`docs/COMMANDS.md`)](docs/COMMANDS.md)** – Alla `/fqxp`-kommandon, alias och mus-/tangentbordsgenvägar.
 - 🤖 **[MCP-server & AI-integration (`docs/MCP_SETUP.md`)](docs/MCP_SETUP.md)** – Koppla din WoW Forever-karaktär till AI-verktyg via `mcp_server/foreverquestxp_mcp.py`.
+- 🛡️ **[Verifiering & WoW Forever-testning (`docs/VERIFICATION.md`)](docs/VERIFICATION.md)** – 5-stegs CI-verifiering (`wow-secret-lint`, Secret Value-tester, Taint-analys) samt in-game checklista med Blizzards restriktions-CVars.
 
 <details>
 <summary><b>Snabbkommandon i spelet (klicka för att fälla ut)</b></summary>

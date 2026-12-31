@@ -57,6 +57,20 @@ def check_toc_and_namespaces(errors: List[str], warnings: List[str]) -> tuple[Di
         errors.append("[TOC] No Lua files listed in ForeverQuestXP.toc")
         return meta, []
 
+    # Verify WoW Forever Interface number & required TOC headers
+    raw_iface = meta.get("Interface", "")
+    iface_ids = [tok.strip() for tok in raw_iface.split(",") if tok.strip()]
+    if not any(re.match(r"^1600\d$", i) for i in iface_ids):
+        errors.append(
+            f"[TOC-FOREVER] ## Interface must include a WoW Forever build ID (e.g. 16001); found '{raw_iface}'"
+        )
+    else:
+        print(f"  [INFO] WoW Forever ## Interface verified: {', '.join(iface_ids)}")
+
+    for req_header in ("Title", "Notes", "Author", "Version", "SavedVariables"):
+        if not meta.get(req_header):
+            errors.append(f"[TOC] Missing required metadata header '## {req_header}:'")
+
     # Check existence and duplicates
     seen = set()
     for rel in toc_files:
