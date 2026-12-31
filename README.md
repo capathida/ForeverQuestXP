@@ -1,41 +1,107 @@
-# ForeverQuestXP (WoW Forever AddOn v0.16.0)
+<div align="center">
 
-Ett heltäckande leveling-, gear-, yrkes- och Paladin-stridsaddon för **World of Warcraft: Forever** (`Interface: 16001`), med valfri **MCP-server** för AI-integration.
+# ForeverQuestXP
 
-## Funktioner
+**Maximera XP, gear, yrken och Paladin-spel i World of Warcraft: Forever — utan att gissa.**
 
-### 9 flikar i huvudfönstret (`/fqxp`)
-1. **1. Gjorda** – Alla avklarade quests (`C_QuestLog.GetAllCompletedQuestIDs`), sökbara & sorterbara med loggad XP och tidpunkt.
-2. **2. Aktiva** – Sorterade på högst XP, kluster ("Gör ihop"), avstånd, redo först, zon eller level — inkl. **40-quest-logg-rådgivare (`[Släng?]`)** och **XP-decay-varning före ding**.
-3. **3. Ta upp** – Ej tagna quests i din zon / radie med start-NPC, avstånd, överlapp mot aktiva quests, breadcrumb-filtrering och klass-markering (`[Paladin]`).
-4. **4. Serier** – Hela quest-serier över Azeroth med `[Aktiv]` / `[Klar!]` / `[Hämta]`-status, full steg-för-steg-historik vid hover och total kedje-XP.
-5. **5. Zoner** – Rankar alla zoner efter tillgänglig XP, antal quests/serier, restid (till fots vs mount) och hur många levels zonen motsvarar.
-6. **6. Gear** – Analyserar all utrustning inkl. **vapen-DPS & svinghastighet**, **1-klicks bag-uppgraderingar**, solo-quest-uppgraderingar, **live Auction House-skanner** och **Gear-Set Manager** (`RET` / `TANK` / `HEAL`).
-7. **7. Yrken** – Mining, Engineering & First Aid (bag + bank) med tydlig levla-nu-plan, spara-för-framtiden-skydd, sälj/vinstkalkylator (craft vs råmaterial) och live AH-säljpriser.
-8. **8. Dung.** – Dungeon-paket nära din level med aktiv + hämtbar XP, gear-uppgraderingar, bedömning ("Värt en runda?") och **Dela med grupp**-knapp.
-9. **9. Strid** – Paladin-spelbok anpassad efter **din level (inkl. varje jämn tränar-level 2–60), dina talents och vapenhastighet**, Gear-Sets, gruppens Blessing-plan och instans-taktiker.
+[![Version](https://img.shields.io/badge/Version-v0.16.0-4cc9f0?style=for-the-badge)](ForeverQuestXP.toc)
+[![WoW Forever](https://img.shields.io/badge/WoW%20Forever-16001-f4a261?style=for-the-badge)](ForeverQuestXP.toc)
+[![QuestieDB](https://img.shields.io/badge/QuestieDB-Optional-2a9d8f?style=for-the-badge)](docs/FEATURES.md)
+[![MCP-Server](https://img.shields.io/badge/MCP--Server-Inkluderad-9b5de5?style=for-the-badge)](docs/MCP_SETUP.md)
 
-### Flytande HUD:ar & verktyg
-- **Leveling HUD** – Live XP/timme, tid till ding, 3-färgad XP-bar, Auto-Rutt, `[Stadscheck]` och klickbar Smart Coach.
-- **Pally Coach HUD** – Flyttbar stridskort-HUD med 1-klicks roll/gear-set-byte (`RET` | `TANK` | `HEAL`), Seal-timer / 5-sekundersregel (FSR), och **5 `SecureActionButtonTemplate`-rader** för 1-klicks Blessing (vänsterklick), Purify/Cleanse (`Shift`), BoP (`Ctrl`), Freedom (`Alt`) och blessing-override (`Högerklick` ur strid).
-- **MCP-server (`mcp_server/foreverquestxp_mcp.py`)** – Läser WoW:s `SavedVariables`-snapshot och exponerar status, quests, gear, yrken, dungeons och stridsroll via Model Context Protocol.
+<br />
 
-## Installation (WoW Forever)
+<img src="docs/images/hero.png" alt="ForeverQuestXP i World of Warcraft: Forever" width="850" />
 
-Kopiera addon-filerna till din WoW Forever-mapp (eller kör `deploy.ps1`):
+</div>
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\deploy.ps1
-```
+---
 
-Målmapp: `C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\ForeverQuestXP`
+## Varför ForeverQuestXP?
 
-## Kommandon i spelet
+- **Smartare leveling — från start till 60:** Gruppera aktiva quests i *"Gör ihop"*-kluster, få **XP-decay-varningar innan du dingar**, slipp full quest-logg med `[Släng?]`-rådgivaren och följ **Auto-Rutt** direkt på din Leveling HUD med stabiliserad XP/timme och tid till ding.
+- **Inga missade uppgraderingar:** Analysera all utrustning (inkl. vapen-DPS & svinghastighet), utrusta bättre prylar ur väskorna med **1 klick**, hitta solo-quest-uppgraderingar, kör **live Auction House-skanning** och växla kompletta **Gear-Sets** (`RET` / `TANK` / `HEAL`).
+- **Full koll på yrken & guld (Bag + Bank):** Samla material från både väskor och bank för **Mining, Engineering & First Aid** med färdig *Levla NU*-plan, skydd mot att råka sälja framtida mats, craft-vs-råmaterial-vinstkalkylator och live AH-säljpriser.
+- **Byggd för Paladins — helt utan taint:** Flyttbar **Pally Coach HUD** med 1-klicks rollbyte, Seal-/sving-/FSR-timer, level- och talent-anpassad spelbok samt 5 förskapade `SecureActionButtonTemplate`-rader för Blessing, Purify/Cleanse (`Shift`), BoP (`Ctrl`) och Freedom (`Alt`) — som fungerar mitt i strid.
 
-- `/fqxp` – Öppna/stäng huvudfönstret (kommer ihåg position & senaste flik; stängs med `ESC` utan taint)
-- `/fqxp gjorda` | `/fqxp aktiva` | `/fqxp har` | `/fqxp serier` | `/fqxp zoner` | `/fqxp gear` | `/fqxp yrken` | `/fqxp dung` | `/fqxp strid`
-- `/fqxp hud` | `/fqxp pallyhud` – Visa/göm Leveling HUD eller Pally Coach HUD
-- `/fqxp ret` | `/fqxp tank` | `/fqxp heal` – Byt aktiv roll (och utrusta sparat gear-set)
-- `/fqxp resetxp` | `/fqxp undo` – Nollställ eller ångra XP/timme-session
-- `/fqxp export` | `/fqxp text` – Exportera quest-data som JSON eller text
-- `/fqxp stats` | `/fqxp sync` | `/fqxp debug`
+---
+
+## Snabbinstallation
+
+1. **Ladda ner eller klona repot** och kopiera addon-filerna till din WoW Forever AddOns-mapp med det medföljande PowerShell-skriptet:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\deploy.ps1
+   ```
+
+   **Målmapp:**
+   ```text
+   C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\ForeverQuestXP
+   ```
+
+2. **(Valfritt, rekommenderat)** Installera **Questie / QuestieDB** om du vill låsa upp hela databasen för ej tagna quests, fulla quest-serier över Azeroth, zonranking och quest-belöningsuppgraderingar.
+3. **Starta spelet** (eller kör `/reload`) och öppna huvudfönstret med:
+
+   ```text
+   /fqxp
+   ```
+
+---
+
+## En snabb titt inuti addonet
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/images/tab-active.png" alt="Flik 2: Aktiva quests, kluster och XP-decay" width="100%" /><br />
+      <sub><b>Flik 2: Aktiva</b> — Kluster ("Gör ihop"), XP-decay-varningar &amp; 40-logg-rådgivare</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/images/pally-hud.gif" alt="Pally Coach HUD i aktion" width="100%" /><br />
+      <sub><b>Pally Coach HUD</b> — 1-klicks rollbyte, Seal/FSR-mätare &amp; taint-fria Blessings i strid</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## De 9 flikarna i `/fqxp`
+
+1. **1. Gjorda** – Alla avklarade quests, sökbara & sorterbara med loggad XP och tidpunkt.
+2. **2. Aktiva** – Sortera på högst XP, *"Gör ihop"*-kluster, avstånd eller redo först, med `[Släng?]`-råd & XP-decay-varning.
+3. **3. Ta upp** – Ej tagna quests i din zon/radie med start-NPC, överlapp mot aktiva quests och breadcrumb-filtrering.
+4. **4. Serier** – Hela quest-kedjor över Azeroth med `[Aktiv]` / `[Klar!]` / `[Hämta]`-status och total kedje-XP.
+5. **5. Zoner** – Rankar zoner efter tillgänglig XP, antal quests/serier, restid (till fots vs mount) och motsvarande levels.
+6. **6. Gear** – Vapen-DPS & svinghastighet, 1-klicks bag-uppgraderingar, quest-uppgraderingar, live AH-skanner & Gear-Sets.
+7. **7. Yrken** – Mining, Engineering & First Aid (bag + bank) med levla-nu-plan, spara-skydd, vinstkalkylator & live AH-priser.
+8. **8. Dung.** – Dungeon-paket nära din level med aktiv + hämtbar XP, gear-uppgraderingar, *"Värt en runda?"* & **Dela med grupp**.
+9. **9. Strid** – Paladin-spelbok anpassad efter level (2–60), talents och vapenhastighet, Gear-Sets, Blessing-plan & instans-taktik.
+
+---
+
+## Dokumentation & Fördjupning
+
+- 📖 **[Alla funktioner & HUD-guider (`docs/FEATURES.md`)](docs/FEATURES.md)** – Detaljerad genomgång av alla 9 flikar, Leveling HUD och Pally Coach HUD.
+- ⌨️ **[Komplett kommandoreferens (`docs/COMMANDS.md`)](docs/COMMANDS.md)** – Alla `/fqxp`-kommandon, alias och mus-/tangentbordsgenvägar.
+- 🤖 **[MCP-server & AI-integration (`docs/MCP_SETUP.md`)](docs/MCP_SETUP.md)** – Koppla din WoW Forever-karaktär till AI-verktyg via `mcp_server/foreverquestxp_mcp.py`.
+
+<details>
+<summary><b>Snabbkommandon i spelet (klicka för att fälla ut)</b></summary>
+
+<br />
+
+| Kommando | Funktion |
+| :--- | :--- |
+| `/fqxp` | Öppna/stäng huvudfönstret (stängs även med `ESC` utan taint) |
+| `/fqxp aktiva` / `har` / `serier` / `zoner` | Hoppa direkt till respektive leveling-flik |
+| `/fqxp gear` / `yrken` / `dung` / `strid` | Hoppa direkt till Gear, Yrken, Dungeons eller Strid |
+| `/fqxp hud` / `/fqxp pallyhud` | Visa eller göm Leveling HUD respektive Pally Coach HUD |
+| `/fqxp ret` / `tank` / `heal` | Byt aktiv Paladin-roll och utrusta sparat gear-set |
+| `/fqxp rutt` / `/fqxp loot` | Slå av/på Auto-Rutt på HUD respektive BoE & Recept Loot-larm |
+| `/fqxp resetxp` / `/fqxp undo` | Nollställ eller ångra XP/timme-sessionen |
+| `/fqxp sync` | Uppdatera MCP-snapshoten i minnet (kör sedan `/reload`) |
+| `/fqxp stats` / `export` / `debug` | Snabbstatistik, JSON-export eller QuestieDB-felsökning |
+
+Se hela listan med alla alias i [`docs/COMMANDS.md`](docs/COMMANDS.md).
+
+</details>
