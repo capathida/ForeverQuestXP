@@ -1620,10 +1620,21 @@ function Gear.OnAHResultsUpdate(eventType)
                 local ref = link or itemId
                 if ref then
                     local iid, _, _, eLoc, _, cID, scID = SafeItemInfoInstant(ref)
+                    local resolvedID = iid or itemId
                     local _, _, gQual, ilvl, minLvl = SafeItemInfo(ref)
                     if link and GetDetailedItemLevelInfo then
                         local okD, dIlvl = pcall(GetDetailedItemLevelInfo, link)
                         if okD and type(dIlvl) == "number" and dIlvl > 0 then ilvl = dIlvl end
+                    end
+                    local qMeta = (resolvedID and DB.GetItemMeta) and DB.GetItemMeta(resolvedID) or nil
+                    if (not ilvl or ilvl == 0) and qMeta and qMeta.ilvl and qMeta.ilvl > 0 then
+                        ilvl = qMeta.ilvl
+                    end
+                    if not minLvl or minLvl == 0 then
+                        minLvl = (level and level > 0 and level) or (qMeta and qMeta.reqLvl) or 0
+                    end
+                    if (not ilvl or ilvl == 0) and resolvedID and C_Item and C_Item.RequestLoadItemDataByID then
+                        pcall(C_Item.RequestLoadItemDataByID, resolvedID)
                     end
                     local statsStr, statsTable = "", nil
                     if link then
@@ -1631,14 +1642,14 @@ function Gear.OnAHResultsUpdate(eventType)
                     end
                     local unitBuyout = (count and count > 1) and math.floor(buyoutPrice / count) or buyoutPrice
                     candidates[#candidates + 1] = {
-                        itemID = iid or itemId or 0,
+                        itemID = resolvedID or 0,
                         name = name,
                         link = link,
                         quality = quality or gQual or 2,
-                        ilvl = ilvl or level or 0,
-                        minLvl = minLvl or level or 0,
-                        classID = cID or 0,
-                        subClassID = scID or 0,
+                        ilvl = ilvl or 0,
+                        minLvl = minLvl or 0,
+                        classID = cID or (qMeta and qMeta.classID) or 0,
+                        subClassID = scID or (qMeta and qMeta.subClassID) or 0,
                         equipLoc = eLoc or "",
                         buyoutCopper = unitBuyout,
                         statsStr = statsStr,
