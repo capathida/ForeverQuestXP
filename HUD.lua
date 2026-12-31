@@ -244,9 +244,12 @@ function HUD.OnTrainerOpened()
     HUD.Update()
 end
 
+local IsSecret = issecretvalue or function() return false end
+
 local function GetActivePaladinMilestone(playerLevel)
     if not UnitClass then return nil end
     local _, classToken = UnitClass("player")
+    if not classToken or IsSecret(classToken) then return nil end
     if classToken ~= "PALADIN" then return nil end
 
     for _, m in ipairs(PALADIN_MILESTONES) do
