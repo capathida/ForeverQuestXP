@@ -7,9 +7,8 @@ local HUD = ns.HUD
 local BACKDROP_TEMPLATE = BackdropTemplateMixin and "BackdropTemplate" or nil
 
 HUD.initializedWorld = false
-HUD.pendingQuestXP = 0
-HUD.pendingQuestXPAt = 0
-HUD.recentMobGain = nil -- { at = GetTime(), amount = N, bucketTime = T } för exakt omklassning om PLAYER_XP_UPDATE kom före QUEST_TURNED_IN!
+HUD.pendingQuestXPQueue = {} -- FIFO-kö av { at = GetTime(), amount = N, counted = bool }
+HUD.recentMobGains = {}      -- FIFO-kö av { at = GetTime(), amount = N, bucketTime = T, killCounted = bool } för exakt omklassning om PLAYER_XP_UPDATE kom före QUEST_TURNED_IN!
 HUD.ticker = nil
 
 local SESSION_SCHEMA_VERSION = 2
@@ -20,6 +19,8 @@ local QUEST_MIN_DENOM_SECONDS = 600  -- Minst 10 min nämnare för Quest-XP (sto
 local MOB_WINDOW_SECONDS = 900       -- Rullande 15-minutersfönster för Monster-XP
 local MOB_MIN_DENOM_SECONDS = 120    -- Minst 2 min nämnare för Monster-XP
 local BUCKET_SIZE = 15               -- 15-sekunders buckets för kompakt lagring
+local QUEST_XP_CORRELATION_WINDOW = 1.5 -- Kort tidsfönster (s) för att para ihop PLAYER_XP_UPDATE och QUEST_TURNED_IN
+local QUEST_XP_QUEUE_MAX = 20
 
 -- Viktiga Paladin-milstolpar för snabb levling
 local PALADIN_MILESTONES = {
@@ -463,9 +464,8 @@ function HUD.ResetSession()
     if ns.charDB and type(ns.charDB.xpSession) == "table" and (ns.charDB.xpSession.totalXP or 0) > 0 then
         HUD.previousSession = ns.charDB.xpSession
     end
-    HUD.pendingQuestXP = 0
-    HUD.pendingQuestXPAt = 0
-    HUD.recentMobGain = nil
+    HUD.pendingQuestXPQueue = {}
+    HUD.recentMobGains = {}
     EnsureSession(true)
     HUD.Update()
 end
@@ -501,7 +501,29 @@ function HUD.OnEnteringWorld()
     HUD.Update()
 end
 
-local function ReclassifyBucket(sess, bucketTime, amount)
+local function PruneXPQueue(queue, nowHi)
+    if type(queue) ~= "table" then return end
+    local writeIdx = 1
+    for readIdx = 1, #queue do
+        local entry = queue[readIdx]
+        if entry and (entry.amount or 0) > 0 and (nowHi - (entry.at or 0)) <= QUEST_XP_CORRELATION_WINDOW then
+            queue[writeIdx] = entry
+            writeIdx = writeIdx + 1
+        end
+    end
+    for i = writeIdx, #queue do
+        queue[i] = nil
+    end
+end
+
+local function PushXPQueue(queue, entry)
+    if #queue >= QUEST_XP_QUEUE_MAX then
+        table.remove(queue, 1)
+    end
+    queue[#queue + 1] = entry
+end
+
+local function ReclassifyBucket(sess, bucketTime, amount, decKill)
     if not sess or type(sess.buckets) ~= "table" or amount <= 0 then return end
     for i = #sess.buckets, 1, -1 do
         local b = sess.buckets[i]
@@ -509,7 +531,7 @@ local function ReclassifyBucket(sess, bucketTime, amount)
             local move = math.min(amount, b.m or 0)
             b.m = math.max(0, (b.m or 0) - move)
             b.q = (b.q or 0) + move
-            if (b.k or 0) > 0 then
+            if decKill and (b.k or 0) > 0 then
                 b.k = b.k - 1
             end
             return
@@ -523,30 +545,64 @@ function HUD.RecordQuestTurnInXP(xpReward)
     local nowHi = GetTime and GetTime() or GetNow()
     local sess = EnsureSession(false)
 
-    -- Fall 1 (vanligast i WoW!): PLAYER_XP_UPDATE triggade några ms FÖRE QUEST_TURNED_IN!
-    -- Flytta om exakt den XP:n från mobXP -> questXP så inget dubbel- eller felräknas!
-    if HUD.recentMobGain and (nowHi - (HUD.recentMobGain.at or 0)) <= 1.8 and (HUD.recentMobGain.amount or 0) > 0 then
-        local move = math.min(xpReward, HUD.recentMobGain.amount)
-        if move > 0 then
-            sess.mobXP = math.max(0, (sess.mobXP or 0) - move)
-            sess.questXP = (sess.questXP or 0) + move
-            if (sess.mobKills or 0) > 0 then
-                sess.mobKills = sess.mobKills - 1
+    HUD.recentMobGains = HUD.recentMobGains or {}
+    HUD.pendingQuestXPQueue = HUD.pendingQuestXPQueue or {}
+    PruneXPQueue(HUD.recentMobGains, nowHi)
+    PruneXPQueue(HUD.pendingQuestXPQueue, nowHi)
+
+    local remaining = xpReward
+    local questCounted = false
+
+    local function ConsumeMobGainAt(idx)
+        local entry = HUD.recentMobGains[idx]
+        if not entry or (entry.amount or 0) <= 0 or remaining <= 0 then return end
+        local move = math.min(remaining, entry.amount)
+        if move <= 0 then return end
+
+        entry.amount = entry.amount - move
+        remaining = remaining - move
+
+        local decKill = false
+        if entry.amount <= 0 then
+            if entry.killCounted then
+                decKill = true
+                entry.killCounted = false
             end
-            sess.questsTurnedIn = (sess.questsTurnedIn or 0) + 1
-            ReclassifyBucket(sess, HUD.recentMobGain.bucketTime, move)
-            HUD.recentMobGain.amount = HUD.recentMobGain.amount - move
-            xpReward = xpReward - move
+            table.remove(HUD.recentMobGains, idx)
         end
+
+        sess.mobXP = math.max(0, (sess.mobXP or 0) - move)
+        sess.questXP = (sess.questXP or 0) + move
+        if decKill and (sess.mobKills or 0) > 0 then
+            sess.mobKills = sess.mobKills - 1
+        end
+        if not questCounted then
+            sess.questsTurnedIn = (sess.questsTurnedIn or 0) + 1
+            questCounted = true
+        end
+        ReclassifyBucket(sess, entry.bucketTime, move, decKill)
     end
 
-    -- Fall 2: QUEST_TURNED_IN kom FÖRE PLAYER_XP_UPDATE -> lägg resterande i kort 1.8s buffert
-    if xpReward > 0 then
-        if (nowHi - (HUD.pendingQuestXPAt or 0)) > 1.8 then
-            HUD.pendingQuestXP = 0
+    -- Fall 1 (vanligast i WoW!): PLAYER_XP_UPDATE triggade några ms FÖRE QUEST_TURNED_IN!
+    -- Försök först hitta en exakt match i FIFO-kön (skyddar riktiga mob-kills strax innan inlämning),
+    -- annars konsumera i FIFO-ordning och rensa förbrukade poster explicit.
+    for i = 1, #HUD.recentMobGains do
+        if HUD.recentMobGains[i].amount == remaining then
+            ConsumeMobGainAt(i)
+            break
         end
-        HUD.pendingQuestXP = (HUD.pendingQuestXP or 0) + xpReward
-        HUD.pendingQuestXPAt = nowHi
+    end
+    while remaining > 0 and #HUD.recentMobGains > 0 do
+        ConsumeMobGainAt(1)
+    end
+
+    -- Fall 2: QUEST_TURNED_IN kom FÖRE PLAYER_XP_UPDATE -> köa resterande i kort FIFO-buffert
+    if remaining > 0 then
+        PushXPQueue(HUD.pendingQuestXPQueue, {
+            at = nowHi,
+            amount = remaining,
+            counted = questCounted,
+        })
         HUD.SyncXP(true)
         if C_Timer and C_Timer.After then
             C_Timer.After(0.2, function()
@@ -589,14 +645,44 @@ function HUD.SyncXP(isQuestEvent, overrideLevel)
         end
         sess.lastActivityTime = now
 
+        HUD.pendingQuestXPQueue = HUD.pendingQuestXPQueue or {}
+        HUD.recentMobGains = HUD.recentMobGains or {}
+        PruneXPQueue(HUD.pendingQuestXPQueue, nowHi)
+        PruneXPQueue(HUD.recentMobGains, nowHi)
+
         local fromQuest = 0
-        if HUD.pendingQuestXP > 0 and (nowHi - (HUD.pendingQuestXPAt or 0)) <= 1.8 then
-            fromQuest = math.min(gained, HUD.pendingQuestXP)
-            HUD.pendingQuestXP = math.max(0, HUD.pendingQuestXP - fromQuest)
+        local questInc = 0
+        local leftToAllocate = gained
+
+        local function ConsumePendingQuestAt(idx)
+            local entry = HUD.pendingQuestXPQueue[idx]
+            if not entry or (entry.amount or 0) <= 0 or leftToAllocate <= 0 then return end
+            local take = math.min(leftToAllocate, entry.amount)
+            if take <= 0 then return end
+            entry.amount = entry.amount - take
+            fromQuest = fromQuest + take
+            leftToAllocate = leftToAllocate - take
+            if not entry.counted then
+                questInc = questInc + 1
+                entry.counted = true
+            end
+            if entry.amount <= 0 then
+                table.remove(HUD.pendingQuestXPQueue, idx)
+            end
         end
+
+        for i = 1, #HUD.pendingQuestXPQueue do
+            if HUD.pendingQuestXPQueue[i].amount == leftToAllocate then
+                ConsumePendingQuestAt(i)
+                break
+            end
+        end
+        while leftToAllocate > 0 and #HUD.pendingQuestXPQueue > 0 do
+            ConsumePendingQuestAt(1)
+        end
+
         local fromMob = gained - fromQuest
         local mobKillInc = (fromMob > 0) and 1 or 0
-        local questInc = (fromQuest > 0) and 1 or 0
 
         sess.totalXP = (sess.totalXP or 0) + gained
         sess.questXP = (sess.questXP or 0) + fromQuest
@@ -607,9 +693,14 @@ function HUD.SyncXP(isQuestEvent, overrideLevel)
         local bTime = math.floor(now / BUCKET_SIZE) * BUCKET_SIZE
         RecordBucket(sess, now, fromQuest, fromMob, mobKillInc)
 
-        -- Spara färskt mob-hopp i 1.8s ifall QUEST_TURNED_IN anländer millisekunden efter
+        -- Köa färskt mob-hopp i kort FIFO ifall QUEST_TURNED_IN anländer millisekunden efter
         if fromMob > 0 then
-            HUD.recentMobGain = { at = nowHi, amount = fromMob, bucketTime = bTime }
+            PushXPQueue(HUD.recentMobGains, {
+                at = nowHi,
+                amount = fromMob,
+                bucketTime = bTime,
+                killCounted = (mobKillInc > 0),
+            })
         end
     elseif isQuestEvent then
         sess.lastActivityTime = now
