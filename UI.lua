@@ -169,7 +169,15 @@ local function SyncEscapeKeyCapture(frame)
     end
 end
 
+local dungeonQuestShareActive = false
+local DUNGEON_QUEST_SHARE_DELAY = 0.25
+
 local function ShareActiveDungeonQuests()
+    if dungeonQuestShareActive then
+        ns.Print("Delar redan dungeon-quests – vänta ett ögonblick...")
+        return
+    end
+
     local dungQuests = {}
     for _, aq in ipairs(Collector.activeList or {}) do
         if aq.isDungeon and aq.questID then
@@ -197,39 +205,42 @@ local function ShareActiveDungeonQuests()
         return
     end
 
-    local sharedNames = {}
     local useModernPush = (C_QuestLog and C_QuestLog.IsPushableQuest and C_QuestLog.SetSelectedQuest and QuestLogPushQuest) and true or false
-    local prevSel = useModernPush
-        and (C_QuestLog.GetSelectedQuest and C_QuestLog.GetSelectedQuest() or nil)
-        or (GetQuestLogSelection and GetQuestLogSelection() or nil)
+    local useClassicPush = (not useModernPush) and (GetNumQuestLogEntries and GetQuestLogTitle and SelectQuestLogEntry and QuestLogPushQuest) and true or false
+    if not useModernPush and not useClassicPush then
+        ns.Print("Quest-delning stöds inte i denna WoW-klient.")
+        return
+    end
 
+    local queue = {}
     for _, dq in ipairs(dungQuests) do
         local qid = dq.questID
         if useModernPush then
             local okP, canPush = pcall(C_QuestLog.IsPushableQuest, qid)
             if okP and canPush then
-                pcall(C_QuestLog.SetSelectedQuest, qid)
-                local okS = pcall(QuestLogPushQuest)
-                if okS then sharedNames[#sharedNames + 1] = dq.title or ("#" .. qid) end
+                queue[#queue + 1] = { questID = qid, title = dq.title or ("#" .. qid) }
             end
-        elseif GetNumQuestLogEntries and GetQuestLogTitle and SelectQuestLogEntry and QuestLogPushQuest then
-            local num = GetNumQuestLogEntries() or 0
-            for idx = 1, num do
-                local _, _, _, isHdr, _, _, _, logQid = GetQuestLogTitle(idx)
-                if not isHdr and logQid == qid then
-                    pcall(SelectQuestLogEntry, idx)
-                    local pushOk = (not GetQuestLogPushable) or (GetQuestLogPushable() and true or false)
-                    if pushOk then
-                        local okS = pcall(QuestLogPushQuest)
-                        if okS then sharedNames[#sharedNames + 1] = dq.title or ("#" .. qid) end
-                    end
-                    break
-                end
-            end
+        else
+            queue[#queue + 1] = { questID = qid, title = dq.title or ("#" .. qid) }
         end
     end
 
-    if prevSel then
+    if #queue == 0 then
+        ns.Print("Inga av dina aktiva dungeon-quests gick att dela (t.ex. kedjesteg som kräver föregående quest).")
+        return
+    end
+
+    local prevSel = useModernPush
+        and (C_QuestLog.GetSelectedQuest and C_QuestLog.GetSelectedQuest() or nil)
+        or (GetQuestLogSelection and GetQuestLogSelection() or nil)
+
+    local sharedNames = {}
+    local idx = 1
+    dungeonQuestShareActive = true
+
+    local function RestoreSelection()
+        if not prevSel then return end
+        if InCombatLockdown and InCombatLockdown() then return end
         if useModernPush then
             pcall(C_QuestLog.SetSelectedQuest, prevSel)
         elseif SelectQuestLogEntry and type(prevSel) == "number" then
@@ -237,12 +248,80 @@ local function ShareActiveDungeonQuests()
         end
     end
 
-    if #sharedNames > 0 then
-        ns.Print(string.format("|cff44dd66Delade %d dungeon-quest(s) med gruppen:|r %s",
-            #sharedNames, table.concat(sharedNames, ", ")))
-    else
-        ns.Print("Inga av dina aktiva dungeon-quests gick att dela (t.ex. kedjesteg som kräver föregående quest).")
+    local function FinishShare(abortReason)
+        dungeonQuestShareActive = false
+        RestoreSelection()
+        if #sharedNames > 0 then
+            local suffix = abortReason and (" (" .. abortReason .. ")") or ""
+            ns.Print(string.format("|cff44dd66Delade %d dungeon-quest(s) med gruppen:|r %s%s",
+                #sharedNames, table.concat(sharedNames, ", "), suffix))
+        elseif abortReason then
+            ns.Print(abortReason)
+        else
+            ns.Print("Inga av dina aktiva dungeon-quests gick att dela (t.ex. kedjesteg som kräver föregående quest).")
+        end
     end
+
+    local function PushOne(item)
+        local qid = item.questID
+        if useModernPush then
+            local okP, canPush = pcall(C_QuestLog.IsPushableQuest, qid)
+            if okP and canPush then
+                local okSel = pcall(C_QuestLog.SetSelectedQuest, qid)
+                if okSel then
+                    local okS = pcall(QuestLogPushQuest)
+                    if okS then
+                        sharedNames[#sharedNames + 1] = item.title
+                    end
+                end
+            end
+        elseif useClassicPush then
+            local num = GetNumQuestLogEntries() or 0
+            for logIdx = 1, num do
+                local _, _, _, isHdr, _, _, _, logQid = GetQuestLogTitle(logIdx)
+                if not isHdr and logQid == qid then
+                    local okSel = pcall(SelectQuestLogEntry, logIdx)
+                    local pushOk = okSel and ((not GetQuestLogPushable) or (GetQuestLogPushable() and true or false))
+                    if pushOk then
+                        local okS = pcall(QuestLogPushQuest)
+                        if okS then
+                            sharedNames[#sharedNames + 1] = item.title
+                        end
+                    end
+                    break
+                end
+            end
+        end
+    end
+
+    local function ProcessNext()
+        local item = queue[idx]
+        if not item then
+            FinishShare(nil)
+            return
+        end
+
+        if InCombatLockdown and InCombatLockdown() then
+            FinishShare("avbröts p.g.a. strid")
+            return
+        end
+        local stillInGroup = (IsInGroup and IsInGroup()) or (((GetNumGroupMembers and GetNumGroupMembers()) or 0) > 1)
+        if not stillInGroup then
+            FinishShare("avbröts – du är inte längre i grupp")
+            return
+        end
+
+        idx = idx + 1
+        PushOne(item)
+
+        if C_Timer and C_Timer.After then
+            C_Timer.After(DUNGEON_QUEST_SHARE_DELAY, ProcessNext)
+        else
+            ProcessNext()
+        end
+    end
+
+    ProcessNext()
 end
 
 local function GetClassBadge()
