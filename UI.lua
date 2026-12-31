@@ -245,12 +245,14 @@ local function ShareActiveDungeonQuests()
     end
 end
 
+local IsSecret = issecretvalue or function() return false end
+
 local function GetClassBadge()
     local className, classToken = "Klass", "PALADIN"
     if UnitClass then
         local name, token = UnitClass("player")
-        if name then className = name end
-        if token then classToken = token end
+        if name and not IsSecret(name) then className = name end
+        if token and not IsSecret(token) then classToken = token end
     end
     local hex = "f48cba"
     if RAID_CLASS_COLORS and RAID_CLASS_COLORS[classToken] then
@@ -2907,7 +2909,9 @@ SlashCmdList["FOREVERQUESTXP"] = function(msg)
         local raceID = 0
         if UnitRace then
             local _, _, rid = UnitRace("player")
-            raceID = rid or 0
+            if rid and not IsSecret(rid) then
+                raceID = rid
+            end
         end
         ns.Print(string.format("Debug v%s | QuestieDB laddad=%s | _G.LibQuestieDB=%s | Backend=%s | raceID=%s",
             ns.VERSION, tostring(loaded), tostring(hasGlobal), DB.GetBackendLabel(), tostring(raceID)))
@@ -3242,7 +3246,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
         end
 
     elseif event == "CHAT_MSG_LOOT" then
-        if ns.Gear and ns.Gear.HandleLootMessage then
+        if arg1 and not (issecretvalue and issecretvalue(arg1)) and ns.Gear and ns.Gear.HandleLootMessage then
             ns.Gear.HandleLootMessage(arg1)
         end
 
@@ -3258,7 +3262,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
         ScheduleCombatStateSync(true)
 
     elseif event == "UNIT_AURA" then
-        if arg1 == "player" or (type(arg1) == "string" and string.find(arg1, "^party%d$")) then
+        if arg1 and not (issecretvalue and issecretvalue(arg1)) and (arg1 == "player" or (type(arg1) == "string" and string.find(arg1, "^party%d$"))) then
             ScheduleCombatStateSync(false)
         end
 

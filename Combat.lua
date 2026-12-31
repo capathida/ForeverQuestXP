@@ -10,9 +10,11 @@ local BACKDROP_TEMPLATE = BackdropTemplateMixin and "BackdropTemplate" or nil
 
 -- Klienten (Midnight-API) kan returnera "secret"-värden för liv/mana/cooldowns/attackhastighet i strid.
 -- Dessa får inte användas i aritmetik/jämförelser av taintad kod -> returnera ett vanligt tal eller nil.
+local IsSecret = issecretvalue or function() return false end
+
 local function SN(v)
     if v == nil then return nil end
-    if issecretvalue and issecretvalue(v) then return nil end
+    if IsSecret(v) then return nil end
     return tonumber(v)
 end
 
@@ -216,16 +218,22 @@ end
 
 local function GetSpellCooldownLeft(spellIDOrName)
     if not spellIDOrName then return 999 end
+    if C_Secrets and C_Secrets.ShouldCooldownsBeSecret and C_Secrets.ShouldCooldownsBeSecret() then
+        return 0
+    end
     local startT, dur = 0, 0
     if C_Spell and C_Spell.GetSpellCooldown then
         local ok, info = pcall(C_Spell.GetSpellCooldown, spellIDOrName)
-        if ok and type(info) == "table" then
-            startT = SN(info.startTime) or 0
-            dur = SN(info.duration) or 0
+        if ok and type(info) == "table" and not (issecretvalue and issecretvalue(info)) then
+            local rawStart, rawDur = info.startTime, info.duration
+            if not (issecretvalue and (issecretvalue(rawStart) or issecretvalue(rawDur))) then
+                startT = tonumber(rawStart) or 0
+                dur = tonumber(rawDur) or 0
+            end
         end
     elseif GetSpellCooldown then
         local ok, s, d = pcall(GetSpellCooldown, spellIDOrName)
-        if ok then
+        if ok and not (issecretvalue and (issecretvalue(s) or issecretvalue(d))) then
             startT = tonumber(s) or 0
             dur = tonumber(d) or 0
         end
@@ -362,37 +370,71 @@ function Combat.ScanKnownSpells()
 end
 
 local function ReadBuff(unit, index)
+    if C_Secrets and C_Secrets.ShouldAurasBeSecret and C_Secrets.ShouldAurasBeSecret() then
+        return nil, nil, nil, nil, nil, true
+    end
     if C_UnitAuras and C_UnitAuras.GetBuffDataByIndex then
         local ok, data = pcall(C_UnitAuras.GetBuffDataByIndex, unit, index)
-        if ok and type(data) == "table" and data.name then
-            return data.name, data.duration or 0, data.expirationTime or 0, data.sourceUnit, data.spellId
+        if not ok then
+            return nil, nil, nil, nil, nil, true
         end
-        return nil
+        if type(data) == "table" then
+            if IsSecret(data) or IsSecret(data.name) then
+                return nil, nil, nil, nil, nil, true
+            end
+            if data.name then
+                return data.name, data.duration or 0, data.expirationTime or 0, data.sourceUnit, data.spellId, false
+            end
+        end
+        return nil, nil, nil, nil, nil, false
     end
     if UnitBuff then
         local ok, name, _, _, _, duration, expTime, source, _, _, spellId = pcall(UnitBuff, unit, index)
-        if ok and name then
-            return name, duration or 0, expTime or 0, source, spellId
+        if not ok then
+            return nil, nil, nil, nil, nil, true
+        end
+        if name then
+            if IsSecret(name) then
+                return nil, nil, nil, nil, nil, true
+            end
+            return name, duration or 0, expTime or 0, source, spellId, false
         end
     end
-    return nil
+    return nil, nil, nil, nil, nil, false
 end
 
 local function ReadDebuff(unit, index)
+    if C_Secrets and C_Secrets.ShouldAurasBeSecret and C_Secrets.ShouldAurasBeSecret() then
+        return nil, nil, nil, true
+    end
     if C_UnitAuras and C_UnitAuras.GetDebuffDataByIndex then
         local ok, data = pcall(C_UnitAuras.GetDebuffDataByIndex, unit, index)
-        if ok and type(data) == "table" and data.name then
-            return data.name, data.dispelName, data.expirationTime or 0
+        if not ok then
+            return nil, nil, nil, true
         end
-        return nil
+        if type(data) == "table" then
+            if IsSecret(data) or IsSecret(data.name) then
+                return nil, nil, nil, true
+            end
+            if data.name then
+                return data.name, data.dispelName, data.expirationTime or 0, false
+            end
+        end
+        return nil, nil, nil, false
     end
     if UnitDebuff then
         local ok, name, _, _, debuffType, _, expTime = pcall(UnitDebuff, unit, index)
-        if ok and name then
-            return name, debuffType, expTime or 0
+        if not ok then
+            return nil, nil, nil, true
+        end
+        if name then
+            if IsSecret(name) then
+                return nil, nil, nil, true
+            end
+            return name, debuffType, expTime or 0, false
         end
     end
-    return nil
+    return nil, nil, nil, false
 end
 
 function Combat.ScanTalents()
@@ -469,9 +511,12 @@ local function InferMemberRole(unit, isSelf, classToken, hasRighteousFury, hasBe
     if isSelf then
         return Combat.GetRole()
     end
+    if IsSecret(classToken) then
+        classToken = nil
+    end
     if UnitGroupRolesAssigned then
         local ok, gr = pcall(UnitGroupRolesAssigned, unit)
-        if ok then
+        if ok and gr and not IsSecret(gr) then
             if gr == "TANK" then return "TANK"
             elseif gr == "HEALER" then return "HEAL" end
         end
@@ -495,7 +540,7 @@ local function InferMemberRole(unit, isSelf, classToken, hasRighteousFury, hasBe
         end
         return "MELEE"
     elseif classToken == "DRUID" or classToken == "SHAMAN" or classToken == "PALADIN" then
-        local pType = (UnitPowerType and UnitPowerType(unit)) or 0
+        local pType = SN(UnitPowerType and UnitPowerType(unit)) or 0
         if pType == 1 then return "TANK"
         elseif pType == 3 then return "MELEE" end
         return (Combat.GetRole() == "HEAL") and "CASTER" or "HEAL"
@@ -504,6 +549,9 @@ local function InferMemberRole(unit, isSelf, classToken, hasRighteousFury, hasBe
 end
 
 local function ChooseBestBlessing(memberRole, classToken, isSelf, inGroup, otherPallyBlessings)
+    if issecretvalue and issecretvalue(classToken) then
+        classToken = nil
+    end
     local ks = Combat.knownSpells
     local blocked = otherPallyBlessings or {}
 
@@ -646,12 +694,16 @@ function Combat.EvaluateGroupAndState()
 
     for _, unit in ipairs(units) do
         local isSelf = (unit == "player")
-        local uName = (UnitName and UnitName(unit)) or unit
+        local uName = unit
+        if UnitName then
+            local rawName = UnitName(unit)
+            if rawName and not IsSecret(rawName) then uName = rawName end
+        end
         local className, classToken = "Okänd", "WARRIOR"
         if UnitClass then
             local cn, ct = UnitClass(unit)
-            if cn then className = cn end
-            if ct then classToken = ct end
+            if cn and not IsSecret(cn) then className = cn end
+            if ct and not IsSecret(ct) then classToken = ct end
         end
         local isDead = (UnitIsDeadOrGhost and UnitIsDeadOrGhost(unit)) and true or false
         local isConnected = (not UnitIsConnected) or UnitIsConnected(unit)
@@ -660,7 +712,7 @@ function Combat.EvaluateGroupAndState()
         -- hpCur == nil => värdet är hemligt i strid: anta 100% så vi aldrig ger falsk kris-varning
         local hpPct = (hpCur and hpMax > 0) and math.floor((hpCur / hpMax) * 100 + 0.5) or 100
 
-        local pType = (UnitPowerType and UnitPowerType(unit)) or 0
+        local pType = SN(UnitPowerType and UnitPowerType(unit)) or 0
         local manaPct = nil
         if pType == 0 and UnitPower and UnitPowerMax then
             local mCur = SN(UnitPower(unit, 0))
@@ -679,7 +731,11 @@ function Combat.EvaluateGroupAndState()
         local unitHasDef = false
 
         for bi = 1, 40 do
-            local bName, bDur, bExp, bSource, bSpellId = ReadBuff(unit, bi)
+            local bName, bDur, bExp, bSource, bSpellId, isSecretBuff = ReadBuff(unit, bi)
+            if isSecretBuff then
+                if isSelf then playerBuffsSecret = true end
+                break
+            end
             if not bName then break end
             -- Aura-data kan vara hemlig i strid -> hoppa över hela buff-skanningen för denna enhet
             if issecretvalue and (issecretvalue(bName) or issecretvalue(bExp) or issecretvalue(bDur) or issecretvalue(bSource) or issecretvalue(bSpellId)) then
@@ -753,8 +809,8 @@ function Combat.EvaluateGroupAndState()
         local isSnared = false
         if not isDead and isConnected then
             for di = 1, 40 do
-                local dName, dType = ReadDebuff(unit, di)
-                if not dName then break end
+                local dName, dType, _, isSecretDebuff = ReadDebuff(unit, di)
+                if isSecretDebuff or not dName then break end
                 if issecretvalue and (issecretvalue(dName) or issecretvalue(dType)) then break end
                 if not dispellableType and dType then
                     if (dType == "Poison" or dType == "Disease") and canPurify then
@@ -950,7 +1006,7 @@ function Combat.EvaluateGroupAndState()
         alertCol = "ffd166"
     elseif inCombat and ks.EXORCISM and GetSpellCooldownLeft(ks.EXORCISM.spellID) <= 0 and UnitCreatureType then
         local okCT, cType = pcall(UnitCreatureType, "target")
-        if okCT and (cType == "Undead" or cType == "Demon") then
+        if okCT and cType and not IsSecret(cType) and (cType == "Undead" or cType == "Demon") then
             alertTxt = string.format("%s-mål -> Exorcism redo!", cType)
             alertCol = "ffee77"
         end
@@ -1460,7 +1516,7 @@ end
 -- ============================================================================
 
 function Combat.OnSpellCastSucceeded(unit, _, spellID)
-    if unit ~= "player" then return end
+    if (issecretvalue and issecretvalue(unit)) or unit ~= "player" then return end
     local now = (GetTime and GetTime()) or 0
     Combat.fsr.lastCastAt = now
     -- I strid kan UnitPower vara secret -> för Healer-roll startar vi 5s-timern direkt på lyckad spellcast
@@ -1472,8 +1528,8 @@ function Combat.OnSpellCastSucceeded(unit, _, spellID)
 end
 
 function Combat.OnUnitPowerUpdate(unit, powerType)
-    if unit ~= "player" then return end
-    if powerType and powerType ~= "MANA" then return end
+    if (issecretvalue and issecretvalue(unit)) or unit ~= "player" then return end
+    if powerType and ((issecretvalue and issecretvalue(powerType)) or powerType ~= "MANA") then return end
     local curMana = SN(UnitPower and UnitPower("player", 0))
     if not curMana then return end -- hemligt värde i strid
     local now = (GetTime and GetTime()) or 0
