@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ForeverQuestXP — CI &amp; Quality Dashboard</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --surface-2: #1c222b;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --green: #3fb950;
+      --green-bg: rgba(46, 160, 67, 0.16);
+      --yellow: #d29922;
+      --yellow-bg: rgba(210, 153, 34, 0.16);
+      --red: #f85149;
+      --red-bg: rgba(248, 81, 73, 0.16);
+      --cyan: #4cc9f0;
+      --gold: #f4a261;
+      --purple: #9b5de5;
+      --teal: #2a9d8f;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    a { color: var(--cyan); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .container { max-width: 1180px; margin: 0 auto; padding: 28px 20px 60px; }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 24px;
+    }
+    .brand h1 { margin: 0; font-size: 1.65rem; letter-spacing: -0.01em; }
+    .brand p { margin: 4px 0 0; color: var(--muted); font-size: 0.92rem; }
+    .header-meta { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .pill.pass { color: var(--green); background: var(--green-bg); border-color: rgba(63,185,80,0.4); }
+    .pill.fail { color: var(--red); background: var(--red-bg); border-color: rgba(248,81,73,0.4); }
+    .pill.warn { color: var(--yellow); background: var(--yellow-bg); border-color: rgba(210,153,34,0.4); }
+    .pill.info { color: var(--cyan); }
+    .grid-kpi {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px;
+      margin-bottom: 24px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 18px;
+    }
+    .kpi-label { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+    .kpi-value { font-size: 1.65rem; font-weight: 700; margin: 6px 0 4px; }
+    .kpi-sub { font-size: 0.84rem; color: var(--muted); }
+    .level-strip { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+    .lvl-chip {
+      font-size: 0.76rem;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+    }
+    .lvl-chip.success { color: var(--green); background: var(--green-bg); border-color: rgba(63,185,80,0.35); }
+    .lvl-chip.failure, .lvl-chip.cancelled { color: var(--red); background: var(--red-bg); border-color: rgba(248,81,73,0.35); }
+    .lvl-chip.skipped, .lvl-chip.unknown { color: var(--muted); background: var(--surface-2); }
+    .grid-charts {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(460px, 1fr));
+      gap: 18px;
+      margin-bottom: 24px;
+    }
+    @media (max-width: 560px) {
+      .grid-charts { grid-template-columns: 1fr; }
+    }
+    .card h2 {
+      margin: 0 0 4px;
+      font-size: 1.05rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .card-desc { margin: 0 0 14px; font-size: 0.84rem; color: var(--muted); }
+    .legend { display: flex; flex-wrap: wrap; gap: 14px; margin-bottom: 10px; font-size: 0.8rem; color: var(--muted); }
+    .legend-item { display: inline-flex; align-items: center; gap: 6px; }
+    .swatch { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+    .chart-wrap { width: 100%; overflow-x: auto; }
+    svg.chart { width: 100%; height: 220px; display: block; }
+    .mod-row { margin-bottom: 11px; }
+    .mod-head { display: flex; justify-content: space-between; font-size: 0.86rem; margin-bottom: 4px; }
+    .mod-bar-bg {
+      position: relative;
+      height: 12px;
+      background: var(--surface-2);
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+    .mod-bar-fill { height: 100%; border-radius: 999px; transition: width 0.3s ease; }
+    .mod-marker {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: rgba(210, 153, 34, 0.8);
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+    th, td { padding: 9px 10px; text-align: left; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; }
+    tr:last-child td { border-bottom: none; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.82rem; }
+    .table-scroll { overflow-x: auto; }
+    .stack { display: flex; flex-direction: column; gap: 18px; }
+    .footer { margin-top: 28px; text-align: center; color: var(--muted); font-size: 0.82rem; }
+    .tooltip {
+      position: fixed;
+      pointer-events: none;
+      background: #0b0f14;
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-size: 0.78rem;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+      opacity: 0;
+      transition: opacity 0.12s ease;
+      z-index: 99;
+      max-width: 260px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <h1>ForeverQuestXP — CI &amp; Quality Dashboard</h1>
+        <p>Post-merge verifieringshistorik (L1–L5) på <code>main</code></p>
+      </div>
+      <div class="header-meta" id="header-meta"></div>
+    </header>
+
+    <section class="grid-kpi" id="kpi-grid"></section>
+
+    <section class="grid-charts">
+      <div class="card">
+        <h2>L5: Prestanda över tid (ms)</h2>
+        <p class="card-desc">MCP-parsning, MCP-verktygssnitt och Lua 5.1-benchmarks per merge till <code>main</code>.</p>
+        <div class="legend" id="perf-legend"></div>
+        <div class="chart-wrap"><svg class="chart" id="perf-chart" viewBox="0 0 540 220"></svg></div>
+      </div>
+
+      <div class="card">
+        <h2>L2 Tester &amp; L1 Kodhygien</h2>
+        <p class="card-desc">Antal passerade tester (Lua + Python) samt rådgivande Luacheck-varningar.</p>
+        <div class="legend" id="quality-legend"></div>
+        <div class="chart-wrap"><svg class="chart" id="quality-chart" viewBox="0 0 540 220"></svg></div>
+      </div>
+    </section>
+
+    <div class="stack">
+      <section class="grid-charts">
+        <div class="card">
+          <h2>L4: Modulstorlekar (LOC)</h2>
+          <p class="card-desc">Gula linjen markerar modulariseringsmålet (1 500 LOC); full bredd = hårt tak (4 000 LOC).</p>
+          <div id="module-bars"></div>
+        </div>
+
+        <div class="card">
+          <h2>L5: Senaste benchmarks &amp; budget</h2>
+          <p class="card-desc">Uppmätt latens och minnesanvändning från senaste körningen på <code>main</code>.</p>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr><th>Benchmark</th><th class="num">Tid</th><th class="num">Minne</th><th>Status</th></tr>
+              </thead>
+              <tbody id="bench-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Senaste körningar på <code>main</code></h2>
+        <p class="card-desc">Klicka på commit-hashen eller körningsnumret för fullständiga GitHub Actions-loggar.</p>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Datum (UTC)</th>
+                <th>Commit</th>
+                <th>L1–L5</th>
+                <th class="num">Tester</th>
+                <th class="num">Hygiene</th>
+                <th class="num">MCP parse</th>
+                <th class="num">Max LOC</th>
+              </tr>
+            </thead>
+            <tbody id="history-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <div class="footer" id="footer"></div>
+  </div>
+  <div class="tooltip" id="tooltip"></div>
+
+  <script>
+    const EMBEDDED_HISTORY = [{"timestamp": "2026-12-31T17:51:59Z", "repo": "capathida/ForeverQuestXP", "sha": "04bafa042a5b39e348859bea7e791e8d844d7329", "short_sha": "04bafa0", "ref_name": "main", "event_name": "push", "run_id": "53011623570", "run_number": "12", "commit_message": "ci: add pipeline visualization, sticky PR report, badges & gh-pages dashboard (#33)", "version": "0.16.0", "passed_levels": 5, "total_levels": 5, "all_passed": true, "levels": {"L1": "success", "L2": "success", "L3": "success", "L4": "success", "L5": "success"}, "l1": {"lua_files_checked": 7, "luacheck_hygiene_warnings": 35, "luac_ok": true, "luacheck_critical_ok": true, "ruff_ok": true}, "l2": {"lua_passed": 18, "lua_failed": 0, "python_passed": 7, "python_failed": 0, "total_passed": 25, "total_failed": 0}, "l3": {"files_scanned": 28, "errors_count": 0, "warnings_count": 0, "warnings": [], "errors": []}, "l4": {"total_loc": 15076, "max_loc": 3312, "max_loc_module": "UI.lua", "warn_loc_threshold": 1500, "max_loc_ceiling": 4000, "modules": [{"name": "Core.lua", "loc": 2043, "functions": 71, "status": "WARN"}, {"name": "Collector.lua", "loc": 2980, "functions": 46, "status": "WARN"}, {"name": "Gear.lua", "loc": 2267, "functions": 38, "status": "WARN"}, {"name": "Professions.lua", "loc": 1426, "functions": 19, "status": "OK"}, {"name": "Combat.lua", "loc": 1981, "functions": 32, "status": "WARN"}, {"name": "HUD.lua", "loc": 1067, "functions": 28, "status": "OK"}, {"name": "UI.lua", "loc": 3312, "functions": 38, "status": "WARN"}], "errors_count": 0, "warnings_count": 6, "warnings": ["[SIZE] Core.lua has 2043 LOC (>1500 LOC modularization target, see #2)", "[SIZE] Collector.lua has 2980 LOC (>1500 LOC modularization target, see #2)", "[SIZE] Gear.lua has 2267 LOC (>1500 LOC modularization target, see #2)", "[SIZE] Combat.lua has 1981 LOC (>1500 LOC modularization target, see #2)", "[SIZE] UI.lua has 3312 LOC (>1500 LOC modularization target, see #2)", "[DEPLOY] deploy.ps1 still copies README.md to WoW AddOns folder (tracked in #20)"], "errors": []}, "l5": {"lua_benchmarks": [{"name": "Core XP scaling & decay (50k ops)", "ok": true, "ms": 46.47, "budget_ms": 500, "mem_kb": 0.0, "budget_kb": 128}, {"name": "Core distance & travel formatting (50k ops)", "ok": true, "ms": 66.77, "budget_ms": 800, "mem_kb": 0.0, "budget_kb": 128}, {"name": "HUD XP sync & rolling buckets (5k ops)", "ok": true, "ms": 18.25, "budget_ms": 800, "mem_kb": 65.6, "budget_kb": 256}], "mcp": {"payload_kb": 174.9, "parse_ms": 12.6, "parse_budget_ms": 100.0, "peak_mem_mb": 1.53, "mem_budget_mb": 32.0, "parse_ok": true, "tool_avg_ms": 12.94, "tool_sweep_ms": 116.47, "tool_budget_ms": 100.0, "tool_ok": true}, "errors_count": 0, "warnings_count": 1, "warnings": ["[WOW-PERF-ADVISORY] Collector.RefreshAll() calls WriteMCPSnapshot() synchronously (tracked in #12)"], "errors": []}}];
+
+    function esc(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function fmtDate(iso) {
+      if (!iso) return "—";
+      return String(iso).replace("T", " ").replace("Z", "").slice(0, 16);
+    }
+
+    function levelIcon(res) {
+      if (res === "success") return "✅";
+      if (res === "skipped") return "⏭️";
+      return "❌";
+    }
+
+    const tooltip = document.getElementById("tooltip");
+    function showTip(evt, html) {
+      tooltip.innerHTML = html;
+      tooltip.style.opacity = "1";
+      tooltip.style.left = Math.min(window.innerWidth - 270, evt.clientX + 14) + "px";
+      tooltip.style.top = Math.max(12, evt.clientY - 12) + "px";
+    }
+    function hideTip() {
+      tooltip.style.opacity = "0";
+    }
+
+    function renderLineChart(svgId, legendId, history, seriesList, unit) {
+      const svg = document.getElementById(svgId);
+      const legend = document.getElementById(legendId);
+      legend.innerHTML = seriesList
+        .map(s => `<span class="legend-item"><span class="swatch" style="background:${s.color}"></span>${esc(s.label)}</span>`)
+        .join("");
+
+      const W = 540, H = 220;
+      const pad = { top: 16, right: 18, bottom: 28, left: 46 };
+      const plotW = W - pad.left - pad.right;
+      const plotH = H - pad.top - pad.bottom;
+
+      const vals = [];
+      for (const s of seriesList) {
+        for (const row of history) {
+          const v = s.get(row);
+          if (typeof v === "number" && !Number.isNaN(v)) vals.push(v);
+        }
+      }
+      if (!vals.length) {
+        svg.innerHTML = `<text x="${W/2}" y="${H/2}" fill="#8b949e" text-anchor="middle" font-size="13">Ingen mätdata ännu</text>`;
+        return;
+      }
+
+      const maxVal = Math.max(1, ...vals) * 1.15;
+      const xFor = (i) => history.length === 1 ? pad.left + plotW / 2 : pad.left + (i / (history.length - 1)) * plotW;
+      const yFor = (v) => pad.top + plotH - (v / maxVal) * plotH;
+
+      let out = "";
+      for (let t = 0; t <= 4; t++) {
+        const y = pad.top + (t / 4) * plotH;
+        const labelVal = maxVal * (1 - t / 4);
+        const label = labelVal >= 10 ? Math.round(labelVal) : labelVal.toFixed(1);
+        out += `<line x1="${pad.left}" y1="${y}" x2="${W - pad.right}" y2="${y}" stroke="#262c36" stroke-width="1" />`;
+        out += `<text x="${pad.left - 8}" y="${y + 4}" fill="#8b949e" font-size="10" text-anchor="end">${label}${unit}</text>`;
+      }
+
+      const labelIndices = history.length <= 4
+        ? history.map((_, i) => i)
+        : [0, Math.floor((history.length - 1) / 2), history.length - 1];
+      for (const idx of new Set(labelIndices)) {
+        const x = xFor(idx);
+        out += `<text x="${x}" y="${H - 8}" fill="#8b949e" font-size="10" text-anchor="middle">${esc(history[idx].short_sha)}</text>`;
+      }
+
+      seriesList.forEach((s, sIdx) => {
+        const pts = [];
+        history.forEach((row, i) => {
+          const v = s.get(row);
+          if (typeof v === "number" && !Number.isNaN(v)) {
+            pts.push({ x: xFor(i), y: yFor(v), v, row });
+          }
+        });
+        if (pts.length > 1) {
+          const d = pts.map((p, idx) => `${idx === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+          out += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" />`;
+        }
+        pts.forEach((p, pIdx) => {
+          out += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="4" fill="${s.color}" stroke="#0d1117" stroke-width="1.5" data-s="${sIdx}" data-p="${pIdx}" style="cursor:pointer" />`;
+        });
+      });
+
+      svg.innerHTML = out;
+      svg.querySelectorAll("circle").forEach((circle) => {
+        const s = seriesList[Number(circle.dataset.s)];
+        const pts = history
+          .map((row) => ({ v: s.get(row), row }))
+          .filter((item) => typeof item.v === "number" && !Number.isNaN(item.v));
+        const item = pts[Number(circle.dataset.p)];
+        if (!item) return;
+        circle.addEventListener("mousemove", (evt) => {
+          showTip(
+            evt,
+            `<strong>${esc(s.label)}</strong>: ${item.v}${esc(s.unit ?? unit)}<br/>` +
+            `<span class="mono">${esc(item.row.short_sha)}</span> · ${esc(fmtDate(item.row.timestamp))}`
+          );
+        });
+        circle.addEventListener("mouseleave", hideTip);
+      });
+    }
+
+    function renderDashboard(history) {
+      if (!Array.isArray(history) || !history.length) return;
+      const latest = history[history.length - 1];
+      const prev = history.length > 1 ? history[history.length - 2] : null;
+      const repo = latest.repo || "capathida/ForeverQuestXP";
+      const commitUrl = latest.sha ? `https://github.com/${repo}/commit/${latest.sha}` : "#";
+
+      document.getElementById("header-meta").innerHTML = `
+        <span class="pill ${latest.all_passed ? "pass" : "fail"}">${latest.all_passed ? "✅" : "❌"} ${latest.passed_levels}/${latest.total_levels} Pass</span>
+        ${latest.version ? `<span class="pill info">v${esc(latest.version)}</span>` : ""}
+        <a class="pill mono" href="${esc(commitUrl)}" target="_blank" rel="noopener">${esc(latest.short_sha)}</a>
+        <a class="pill" href="https://github.com/${esc(repo)}/actions/workflows/verify.yml" target="_blank" rel="noopener">GitHub Actions ↗</a>
+      `;
+
+      const l1 = latest.l1 || {};
+      const l2 = latest.l2 || {};
+      const l4 = latest.l4 || {};
+      const mcp = (latest.l5 && latest.l5.mcp) || {};
+      const hygiene = l1.luacheck_hygiene_warnings;
+      const prevHygiene = prev && prev.l1 ? prev.l1.luacheck_hygiene_warnings : null;
+      const hygieneDelta = (typeof hygiene === "number" && typeof prevHygiene === "number")
+        ? (hygiene - prevHygiene === 0 ? "oförändrat" : `${hygiene - prevHygiene > 0 ? "+" : ""}${hygiene - prevHygiene} mot föreg.`)
+        : `${history.length} körningar loggade`;
+
+      const levelChips = ["L1", "L2", "L3", "L4", "L5"].map((lvl) => {
+        const res = (latest.levels && latest.levels[lvl]) || "unknown";
+        return `<span class="lvl-chip ${esc(res)}">${lvl} ${levelIcon(res)}</span>`;
+      }).join("");
+
+      document.getElementById("kpi-grid").innerHTML = `
+        <div class="card">
+          <div class="kpi-label">Verifieringsnivåer</div>
+          <div class="kpi-value">${latest.passed_levels}/${latest.total_levels}</div>
+          <div class="level-strip">${levelChips}</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">L2 Tester</div>
+          <div class="kpi-value">${esc(l2.total_passed ?? 0)} pass</div>
+          <div class="kpi-sub">Lua: ${esc(l2.lua_passed ?? 0)} · Pytest: ${esc(l2.python_passed ?? 0)}${l2.total_failed ? ` · ${l2.total_failed} fail` : ""}</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">L1 Kodhygien</div>
+          <div class="kpi-value">${hygiene ?? "—"}</div>
+          <div class="kpi-sub">Luacheck-varningar (${esc(hygieneDelta)})</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">L5 MCP Parse</div>
+          <div class="kpi-value">${typeof mcp.parse_ms === "number" ? mcp.parse_ms.toFixed(2) + " ms" : "—"}</div>
+          <div class="kpi-sub">Minne: ${typeof mcp.peak_mem_mb === "number" ? mcp.peak_mem_mb.toFixed(2) + " MB" : "—"} (budget ${mcp.parse_budget_ms ?? 100} ms)</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">L4 Största modul</div>
+          <div class="kpi-value">${esc(l4.max_loc ?? 0)} LOC</div>
+          <div class="kpi-sub">${esc(l4.max_loc_module || "—")} · Totalt ${esc(l4.total_loc ?? 0)} LOC</div>
+        </div>
+      `;
+
+      renderLineChart(
+        "perf-chart",
+        "perf-legend",
+        history,
+        [
+          { label: "MCP parse", color: "#4cc9f0", unit: " ms", get: (r) => r.l5?.mcp?.parse_ms },
+          { label: "MCP tool avg", color: "#9b5de5", unit: " ms", get: (r) => r.l5?.mcp?.tool_avg_ms },
+          { label: "Lua XP 50k", color: "#f4a261", unit: " ms", get: (r) => r.l5?.lua_benchmarks?.[0]?.ms },
+          { label: "Lua HUD 5k", color: "#3fb950", unit: " ms", get: (r) => r.l5?.lua_benchmarks?.[2]?.ms },
+        ],
+        "ms"
+      );
+
+      renderLineChart(
+        "quality-chart",
+        "quality-legend",
+        history,
+        [
+          { label: "Passerade tester (L2)", color: "#3fb950", unit: " st", get: (r) => r.l2?.total_passed },
+          { label: "Luacheck-varningar (L1)", color: "#d29922", unit: " st", get: (r) => r.l1?.luacheck_hygiene_warnings },
+        ],
+        ""
+      );
+
+      const modules = [...(l4.modules || [])].sort((a, b) => (b.loc || 0) - (a.loc || 0));
+      const warnT = l4.warn_loc_threshold || 1500;
+      const maxC = l4.max_loc_ceiling || 4000;
+      const warnPct = Math.min(100, (warnT / maxC) * 100);
+      document.getElementById("module-bars").innerHTML = modules.length
+        ? modules.map((m) => {
+            const pct = Math.min(100, ((m.loc || 0) / maxC) * 100);
+            const color = m.status === "FAIL" ? "var(--red)" : (m.status === "WARN" ? "var(--gold)" : "var(--teal)");
+            return `
+              <div class="mod-row">
+                <div class="mod-head">
+                  <span class="mono">${esc(m.name)}</span>
+                  <span><strong>${esc(m.loc)}</strong> LOC · ${esc(m.functions)} fn</span>
+                </div>
+                <div class="mod-bar-bg">
+                  <div class="mod-bar-fill" style="width:${pct.toFixed(1)}%;background:${color}"></div>
+                  <div class="mod-marker" style="left:${warnPct.toFixed(1)}%" title="Varningsgräns ${warnT} LOC"></div>
+                </div>
+              </div>
+            `;
+          }).join("")
+        : `<p class="card-desc">Inga moduler rapporterade.</p>`;
+
+      const benchRows = [];
+      for (const b of (latest.l5?.lua_benchmarks || [])) {
+        benchRows.push(`
+          <tr>
+            <td>${esc(b.name)}</td>
+            <td class="num mono">${Number(b.ms).toFixed(2)} ms</td>
+            <td class="num mono">${Number(b.mem_kb).toFixed(1)} KB</td>
+            <td><span class="pill ${b.ok ? "pass" : "fail"}">${b.ok ? "Pass" : "Fail"}</span></td>
+          </tr>
+        `);
+      }
+      if (typeof mcp.parse_ms === "number") {
+        benchRows.push(`
+          <tr>
+            <td>MCP extract+parse (~${Math.round(mcp.payload_kb || 0)} KB SV)</td>
+            <td class="num mono">${mcp.parse_ms.toFixed(2)} ms</td>
+            <td class="num mono">${Number(mcp.peak_mem_mb || 0).toFixed(2)} MB</td>
+            <td><span class="pill ${mcp.parse_ok ? "pass" : "fail"}">${mcp.parse_ok ? "Pass" : "Fail"}</span></td>
+          </tr>
+          <tr>
+            <td>MCP 9-tool sweep (snitt)</td>
+            <td class="num mono">${Number(mcp.tool_avg_ms || 0).toFixed(2)} ms</td>
+            <td class="num mono">tot ${Number(mcp.tool_sweep_ms || 0).toFixed(2)} ms</td>
+            <td><span class="pill ${mcp.tool_ok ? "pass" : "fail"}">${mcp.tool_ok ? "Pass" : "Fail"}</span></td>
+          </tr>
+        `);
+      }
+      document.getElementById("bench-tbody").innerHTML = benchRows.join("") || `<tr><td colspan="4">Ingen benchmark-data.</td></tr>`;
+
+      const recent = [...history].reverse().slice(0, 25);
+      document.getElementById("history-tbody").innerHTML = recent.map((row) => {
+        const rRepo = row.repo || repo;
+        const cHref = row.sha ? `https://github.com/${rRepo}/commit/${row.sha}` : "#";
+        const rHref = row.run_id ? `https://github.com/${rRepo}/actions/runs/${row.run_id}` : "";
+        const icons = ["L1", "L2", "L3", "L4", "L5"].map((l) => levelIcon(row.levels?.[l])).join(" ");
+        const parseStr = typeof row.l5?.mcp?.parse_ms === "number" ? row.l5.mcp.parse_ms.toFixed(2) + " ms" : "—";
+        return `
+          <tr>
+            <td class="mono">${esc(fmtDate(row.timestamp))}</td>
+            <td>
+              <a class="mono" href="${esc(cHref)}" target="_blank" rel="noopener">${esc(row.short_sha)}</a>
+              ${rHref ? `· <a href="${esc(rHref)}" target="_blank" rel="noopener">#${esc(row.run_number || row.run_id)}</a>` : ""}
+              ${row.commit_message ? `<div class="kpi-sub">${esc(row.commit_message.slice(0, 68))}</div>` : ""}
+            </td>
+            <td>${icons}</td>
+            <td class="num mono">${esc(row.l2?.total_passed ?? "—")}</td>
+            <td class="num mono">${esc(row.l1?.luacheck_hygiene_warnings ?? "—")}</td>
+            <td class="num mono">${esc(parseStr)}</td>
+            <td class="num mono">${esc(row.l4?.max_loc ?? "—")}</td>
+          </tr>
+        `;
+      }).join("");
+
+      document.getElementById("footer").innerHTML =
+        `Senast uppdaterad ${esc(fmtDate(latest.timestamp))} UTC · Spårar ${history.length} körningar på <code>main</code> · ` +
+        `<a href="./history.json">history.json</a> · <a href="./latest.json">latest.json</a>`;
+    }
+
+    renderDashboard(EMBEDDED_HISTORY);
+    fetch("./history.json", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => { if (Array.isArray(data) && data.length) renderDashboard(data); })
+      .catch(() => {});
+  </script>
+</body>
+</html>
