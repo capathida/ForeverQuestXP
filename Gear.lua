@@ -757,6 +757,80 @@ local function ScanBagsForUpgrades(slots, profile, playerLevel, primaryArmor, cl
     return readyBagCount
 end
 
+Gear._pendingEquip = {}
+local PENDING_EQUIP_TIMEOUT = 20
+local EQUIP_VERIFY_DELAY = 1.5
+
+local function HasBindConfirmPopupVisible()
+    if not StaticPopup_Visible then return false end
+    local popups = { "EQUIP_BIND", "EQUIP_BIND_TRADEABLE", "EQUIP_BIND_REFUNDABLE" }
+    for _, key in ipairs(popups) do
+        local ok, shown = pcall(StaticPopup_Visible, key)
+        if ok and shown then
+            return true
+        end
+    end
+    return false
+end
+
+local function IsExpectedItemEquipped(slotID, expectedLink, expectedItemID, prevLink)
+    if not slotID or not GetInventoryItemLink then return false end
+    local ok, eqLink = pcall(GetInventoryItemLink, "player", slotID)
+    if not ok or not eqLink then return false end
+    if prevLink and eqLink == prevLink then
+        return false
+    end
+    if expectedLink and eqLink == expectedLink then
+        return true
+    end
+    if expectedItemID then
+        local eqID = SafeItemInfoInstant(eqLink)
+        if eqID and eqID == expectedItemID then
+            return true
+        end
+    end
+    return false
+end
+
+local function PrintEquippedConfirmation(pending)
+    ns.Print(string.format("|cff44dd66Utrustade:|r |cff%s%s|r i |cffffffff%s|r (+%d iLvl)!",
+        pending.qualityColor or "1eff00", pending.name or "", pending.label or "", pending.ilvlGain or 0))
+end
+
+function Gear.OnEquipmentChanged(slotID)
+    if type(Gear._pendingEquip) ~= "table" then return false end
+    local now = (GetTime and GetTime()) or 0
+
+    -- Rensa utgångna väntande byten (t.ex. avbruten Bind-on-Equip-dialog)
+    for sid, rec in pairs(Gear._pendingEquip) do
+        if not rec or (now - (rec.requestedAt or 0)) > PENDING_EQUIP_TIMEOUT then
+            Gear._pendingEquip[sid] = nil
+        end
+    end
+
+    local function VerifySlot(sid)
+        local pending = Gear._pendingEquip[sid]
+        if not pending then return false end
+        if IsExpectedItemEquipped(sid, pending.link, pending.itemID, pending.prevLink) then
+            Gear._pendingEquip[sid] = nil
+            PrintEquippedConfirmation(pending)
+            return true
+        end
+        return false
+    end
+
+    if slotID then
+        return VerifySlot(slotID)
+    end
+    local confirmed = false
+    for sid in pairs(Gear._pendingEquip) do
+        if VerifySlot(sid) then
+            confirmed = true
+        end
+    end
+    return confirmed
+end
+
 function Gear.EquipBagUpgrade(slotRec)
     if not slotRec or not slotRec.bestBagUpgrade then return false end
     local u = slotRec.bestBagUpgrade
@@ -792,25 +866,84 @@ function Gear.EquipBagUpgrade(slotRec)
         end
     end
 
-    local ok = false
-    if ClearCursor then pcall(ClearCursor) end
-    if targetBag and targetSlot and pickupFn and EquipCursorItem then
-        local okP = pcall(pickupFn, targetBag, targetSlot)
-        if okP then
-            ok = pcall(EquipCursorItem, slotRec.slotID)
-        end
-        if ClearCursor then pcall(ClearCursor) end
-    elseif targetBag and targetSlot and EquipItemByName then
-        ok = pcall(EquipItemByName, u.link or u.itemID, slotRec.slotID)
+    if not targetBag or not targetSlot then
+        ns.Print(string.format("|cffffaa44Kunde inte hitta %s i väskan – uppdaterar utrustningslistan.|r", u.name or "föremålet"))
+        return false
     end
 
-    if ok then
-        ns.Print(string.format("|cff44dd66Utrustade:|r |cff%s%s|r i |cffffffff%s|r (+%d iLvl)!",
-            u.qualityColor or "1eff00", u.name or "", slotRec.label or "", u.ilvlGain or 0))
-    else
-        ns.Print(string.format("|cffffaa44Kunde inte hitta %s i väskan – uppdaterar utrustningslistan.|r", u.name or "föremålet"))
+    local prevLink = nil
+    if slotRec.slotID and GetInventoryItemLink then
+        local okPrev, lnk = pcall(GetInventoryItemLink, "player", slotRec.slotID)
+        if okPrev then prevLink = lnk end
     end
-    return ok
+
+    local pending = {
+        slotID = slotRec.slotID,
+        label = slotRec.label,
+        name = u.name,
+        link = u.link,
+        itemID = u.itemID,
+        prevLink = prevLink,
+        qualityColor = u.qualityColor,
+        ilvlGain = u.ilvlGain,
+        requestedAt = (GetTime and GetTime()) or 0,
+    }
+    -- Registrera före equip-anropet så även synkront triggat PLAYER_EQUIPMENT_CHANGED fångas upp!
+    Gear._pendingEquip = Gear._pendingEquip or {}
+    if slotRec.slotID then
+        Gear._pendingEquip[slotRec.slotID] = pending
+    end
+
+    local attempted = false
+    if ClearCursor then pcall(ClearCursor) end
+    if pickupFn and EquipCursorItem then
+        local okP = pcall(pickupFn, targetBag, targetSlot)
+        if okP then
+            attempted = pcall(EquipCursorItem, slotRec.slotID)
+        end
+        if ClearCursor then pcall(ClearCursor) end
+    elseif EquipItemByName then
+        attempted = pcall(EquipItemByName, u.link or u.itemID, slotRec.slotID)
+    end
+
+    if not attempted then
+        if slotRec.slotID and Gear._pendingEquip[slotRec.slotID] == pending then
+            Gear._pendingEquip[slotRec.slotID] = nil
+        end
+        ns.Print(string.format("|cffffaa44Kunde inte utrusta %s i %s.|r", u.name or "föremålet", slotRec.label or ""))
+        return false
+    end
+
+    -- Om PLAYER_EQUIPMENT_CHANGED redan bekräftade synkront under equip-anropet -> klart!
+    if slotRec.slotID and Gear._pendingEquip[slotRec.slotID] ~= pending then
+        return true
+    end
+
+    -- Verifiera direkt mot GetInventoryItemLink ifall bytet slog igenom direkt
+    if IsExpectedItemEquipped(slotRec.slotID, u.link, u.itemID, prevLink) then
+        if slotRec.slotID then
+            Gear._pendingEquip[slotRec.slotID] = nil
+        end
+        PrintEquippedConfirmation(pending)
+        return true
+    end
+
+    -- Annars avvakta PLAYER_EQUIPMENT_CHANGED (server-svar eller Bind-on-Equip-dialog)
+    if C_Timer and C_Timer.After and slotRec.slotID then
+        local sid = slotRec.slotID
+        C_Timer.After(EQUIP_VERIFY_DELAY, function()
+            if Gear._pendingEquip[sid] ~= pending then return end
+            if IsExpectedItemEquipped(sid, pending.link, pending.itemID, pending.prevLink) then
+                Gear._pendingEquip[sid] = nil
+                PrintEquippedConfirmation(pending)
+            elseif not HasBindConfirmPopupVisible() then
+                Gear._pendingEquip[sid] = nil
+                ns.Print(string.format("|cffffaa44Kunde inte utrusta %s i %s|r (kräver bekräftelse eller kan inte användas i den platsen).",
+                    pending.name or "föremålet", pending.label or ""))
+            end
+        end)
+    end
+    return false
 end
 
 -- ============================================================================
