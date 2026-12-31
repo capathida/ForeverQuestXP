@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""ForeverQuestXP Level 4: Architecture & Repo Integrity Guardrails.
+
+Verifies:
+1. ForeverQuestXP.toc integrity: all listed files exist, all addon .lua files are listed,
+   and load order places Core.lua first and UI.lua last.
+2. Shared addon namespace rule: every addon .lua file opens with `local ..., ns = ...`.
+3. deploy.ps1 synchronization: every file in .toc (+ .toc itself) is deployed; warns if
+   non-addon files (like README.md, see #20) are still included.
+4. Version consistency across ForeverQuestXP.toc, Core.lua, mcp_server/foreverquestxp_mcp.py,
+   and README.md.
+5. Module size budgets (aligned with modularization roadmap in #2).
+6. Internal markdown link integrity across README.md and docs/*.md.
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+from typing import Dict, List, Optional
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+TOC_FILE = REPO_ROOT / "ForeverQuestXP.toc"
+DEPLOY_FILE = REPO_ROOT / "deploy.ps1"
+CORE_FILE = REPO_ROOT / "Core.lua"
+MCP_FILE = REPO_ROOT / "mcp_server" / "foreverquestxp_mcp.py"
+README_FILE = REPO_ROOT / "README.md"
+
+WARN_LOC_THRESHOLD = 1500
+MAX_LOC_CEILING = 4000
+
+
+def _parse_toc() -> tuple[Dict[str, str], List[str]]:
+    meta: Dict[str, str] = {}
+    files: List[str] = []
+    for raw in TOC_FILE.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("##"):
+            m = re.match(r"^##\s*([^:]+?)\s*:\s*(.*)$", line)
+            if m:
+                meta[m.group(1).strip()] = m.group(2).strip()
+        elif not line.startswith("#"):
+            files.append(line.replace("\\", "/"))
+    return meta, files
+
+
+def check_toc_and_namespaces(errors: List[str], warnings: List[str]) -> tuple[Dict[str, str], List[str]]:
+    if not TOC_FILE.exists():
+        errors.append("[TOC] ForeverQuestXP.toc not found")
+        return {}, []
+
+    meta, toc_files = _parse_toc()
+    if not toc_files:
+        errors.append("[TOC] No Lua files listed in ForeverQuestXP.toc")
+        return meta, []
+
+    # Check existence and duplicates
+    seen = set()
+    for rel in toc_files:
+        if rel in seen:
+            errors.append(f"[TOC] Duplicate entry in ForeverQuestXP.toc: {rel}")
+        seen.add(rel)
+        target = REPO_ROOT / rel
+        if not target.exists():
+            errors.append(f"[TOC] Listed file does not exist: {rel}")
+
+    # Load order invariants
+    if toc_files[0] != "Core.lua":
+        errors.append(f"[TOC-ORDER] First loaded file must be Core.lua (found {toc_files[0]})")
+    if toc_files[-1] != "UI.lua":
+        warnings.append(f"[TOC-ORDER] Expected UI.lua to load last (found {toc_files[-1]})")
+
+    # Ensure every root .lua file is included in .toc
+    root_luas = sorted(p.name for p in REPO_ROOT.glob("*.lua"))
+    for lua_name in root_luas:
+        if lua_name not in seen:
+            errors.append(f"[TOC] Orphan addon Lua file not listed in ForeverQuestXP.toc: {lua_name}")
+
+    # Namespace & module size checks for each TOC Lua file
+    ns_pattern = re.compile(r"^\s*local\s+[A-Za-z0-9_]+\s*,\s*ns\s*=\s*\.\.\.")
+    print("  [INFO] Module size metrics (ref #2):")
+    for rel in toc_files:
+        path = REPO_ROOT / rel
+        if not path.exists() or path.suffix != ".lua":
+            continue
+        lines = path.read_text(encoding="utf-8").splitlines()
+        loc = len(lines)
+        fn_count = sum(1 for ln in lines if re.match(r"^\s*(?:local\s+)?function\b", ln))
+        status_tag = "OK"
+        if loc > MAX_LOC_CEILING:
+            status_tag = "FAIL"
+            errors.append(f"[SIZE] {rel} has {loc} LOC (exceeds hard ceiling of {MAX_LOC_CEILING} LOC; split per #2)")
+        elif loc > WARN_LOC_THRESHOLD:
+            status_tag = "WARN"
+            warnings.append(f"[SIZE] {rel} has {loc} LOC (>{WARN_LOC_THRESHOLD} LOC modularization target, see #2)")
+        print(f"         - {rel:<18} {loc:5d} LOC | {fn_count:3d} functions [{status_tag}]")
+
+        header_lines = [ln for ln in lines[:10] if ln.strip() and not ln.strip().startswith("--")]
+        if not header_lines or not ns_pattern.match(header_lines[0]):
+            errors.append(f"[NAMESPACE] {rel} must declare shared addon namespace (`local ..., ns = ...`) at top of file")
+
+    return meta, toc_files
+
+
+def check_deploy_sync(toc_files: List[str], errors: List[str], warnings: List[str]) -> None:
+    if not DEPLOY_FILE.exists():
+        errors.append("[DEPLOY] deploy.ps1 not found")
+        return
+
+    src = DEPLOY_FILE.read_text(encoding="utf-8")
+    quoted = set(re.findall(r'"([^"]+)"', src))
+    required = ["ForeverQuestXP.toc"] + toc_files
+    for item in required:
+        if item not in quoted and item.replace("/", "\\") not in quoted:
+            errors.append(f"[DEPLOY] '{item}' is in ForeverQuestXP.toc but missing from deploy.ps1")
+
+    if "README.md" in quoted:
+        warnings.append("[DEPLOY] deploy.ps1 still copies README.md to WoW AddOns folder (tracked in #20)")
+
+
+def _extract_version(path: Path, pattern: str) -> Optional[str]:
+    if not path.exists():
+        return None
+    m = re.search(pattern, path.read_text(encoding="utf-8"))
+    return m.group(1) if m else None
+
+
+def check_version_consistency(meta: Dict[str, str], errors: List[str], warnings: List[str]) -> None:
+    toc_ver = meta.get("Version")
+    core_ver = _extract_version(CORE_FILE, r'ns\.VERSION\s*=\s*"([^"]+)"')
+    mcp_ver = _extract_version(MCP_FILE, r'SERVER_VERSION\s*=\s*"([^"]+)"')
+    readme_ver = _extract_version(README_FILE, r"Version-v([0-9]+\.[0-9]+\.[0-9]+)")
+
+    versions = {
+        "Core.lua": core_ver,
+        "mcp_server/foreverquestxp_mcp.py": mcp_ver,
+        "README.md": readme_ver,
+    }
+    # Allow BigWigsMods packager placeholder in .toc (see #1)
+    if toc_ver and toc_ver != "@project-version@":
+        versions["ForeverQuestXP.toc"] = toc_ver
+
+    print("  [INFO] Detected versions: " + ", ".join(f"{k}={v}" for k, v in versions.items()))
+
+    missing = [k for k, v in versions.items() if not v]
+    for k in missing:
+        warnings.append(f"[VERSION] Could not extract version string from {k}")
+
+    present = {v for v in versions.values() if v}
+    if len(present) > 1:
+        errors.append(f"[VERSION] Version mismatch across repository files: {versions}")
+
+
+def check_markdown_links(errors: List[str]) -> int:
+    md_files = [README_FILE] + sorted((REPO_ROOT / "docs").glob("*.md"))
+    link_pat = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
+    img_pat = re.compile(r'<img\s+[^>]*src="([^"]+)"')
+    checked = 0
+
+    for md in md_files:
+        if not md.exists():
+            continue
+        text = md.read_text(encoding="utf-8")
+        # Strip HTML comments so intentionally commented-out placeholders aren't treated as broken links
+        text_no_comments = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)
+        targets = link_pat.findall(text_no_comments) + img_pat.findall(text_no_comments)
+        for raw_target in targets:
+            target = raw_target.strip().split("#")[0]
+            if not target or target.startswith(("http://", "https://", "mailto:")):
+                continue
+            checked += 1
+            resolved = (md.parent / target).resolve()
+            if not resolved.exists():
+                rel_md = md.relative_to(REPO_ROOT).as_posix()
+                errors.append(f"[DOCS-LINK] Broken relative link '{raw_target}' in {rel_md}")
+    return checked
+
+
+def main() -> int:
+    errors: List[str] = []
+    warnings: List[str] = []
+
+    print("=== ForeverQuestXP Level 4: Architecture & Repo Integrity ===")
+    meta, toc_files = check_toc_and_namespaces(errors, warnings)
+    check_deploy_sync(toc_files, errors, warnings)
+    check_version_consistency(meta, errors, warnings)
+    links_checked = check_markdown_links(errors)
+    print(f"  [INFO] Verified {links_checked} internal Markdown/image links")
+
+    for w in warnings:
+        print(f"  [WARN] {w}")
+    for e in errors:
+        print(f"  [FAIL] {e}")
+
+    if errors:
+        print(f"\nArchitecture check FAILED ({len(errors)} error(s), {len(warnings)} warning(s))")
+        return 1
+
+    print(f"\nArchitecture check PASSED (0 errors, {len(warnings)} warning(s))")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
