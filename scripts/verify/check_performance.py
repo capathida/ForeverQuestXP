@@ -9,6 +9,7 @@ Runs:
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import re
@@ -18,7 +19,7 @@ import tempfile
 import time
 import tracemalloc
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "mcp_server"))
@@ -115,7 +116,13 @@ def _build_large_snapshot() -> Dict[str, Any]:
     }
 
 
-def run_lua_benchmarks(errors: List[str]) -> None:
+LUA_BENCH_RE = re.compile(
+    r"^\s*\[(PASS|FAIL)\]\s+(.+?)\s+([0-9]+(?:\.[0-9]+)?)\s+ms\s+\(budget\s*<=\s*([0-9]+)\s+ms\)"
+    r"\s*\|\s*retained mem:\s*([0-9]+(?:\.[0-9]+)?)\s+KB\s+\(budget\s*<=\s*([0-9]+)\s+KB\)"
+)
+
+
+def run_lua_benchmarks(errors: List[str]) -> List[Dict[str, Any]]:
     proc = subprocess.run(
         ["lua5.1", "tests/lua/bench_lua.lua"],
         cwd=REPO_ROOT,
@@ -123,15 +130,30 @@ def run_lua_benchmarks(errors: List[str]) -> None:
         capture_output=True,
         timeout=30,
     )
+    results: List[Dict[str, Any]] = []
     if proc.stdout:
         print(proc.stdout.rstrip())
+        for line in proc.stdout.splitlines():
+            m = LUA_BENCH_RE.match(line)
+            if m:
+                results.append(
+                    {
+                        "name": m.group(2).strip(),
+                        "ok": m.group(1) == "PASS",
+                        "ms": round(float(m.group(3)), 2),
+                        "budget_ms": int(m.group(4)),
+                        "mem_kb": round(float(m.group(5)), 1),
+                        "budget_kb": int(m.group(6)),
+                    }
+                )
     if proc.stderr:
         print(proc.stderr.rstrip(), file=sys.stderr)
     if proc.returncode != 0:
         errors.append(f"[LUA-BENCH] Lua benchmarks failed with exit code {proc.returncode}")
+    return results
 
 
-def run_mcp_benchmarks(errors: List[str]) -> None:
+def run_mcp_benchmarks(errors: List[str]) -> Dict[str, Any]:
     print("\n=== ForeverQuestXP Python MCP Performance & Memory Benchmarks ===")
     snap = _build_large_snapshot()
     raw_json = json.dumps(snap, ensure_ascii=False)
@@ -203,6 +225,19 @@ def run_mcp_benchmarks(errors: List[str]) -> None:
     if not tool_ok:
         errors.append(f"[MCP-BENCH] Tool sweep avg latency exceeded budget ({avg_tool_ms:.2f} ms)")
 
+    return {
+        "payload_kb": round(payload_kb, 1),
+        "parse_ms": round(parse_ms, 2),
+        "parse_budget_ms": MCP_PARSE_BUDGET_MS,
+        "peak_mem_mb": round(peak_mb, 2),
+        "mem_budget_mb": MCP_MEM_BUDGET_MB,
+        "parse_ok": parse_ok,
+        "tool_avg_ms": round(avg_tool_ms, 2),
+        "tool_sweep_ms": round(sweep_ms, 2),
+        "tool_budget_ms": MCP_TOOL_BUDGET_MS,
+        "tool_ok": tool_ok,
+    }
+
 
 def run_static_wow_perf_audit(errors: List[str], warnings: List[str]) -> None:
     print("\n=== Static WoW Performance Anti-Pattern Audit ===")
@@ -238,18 +273,36 @@ def run_static_wow_perf_audit(errors: List[str], warnings: List[str]) -> None:
             warnings.append("[WOW-PERF-ADVISORY] Collector.RefreshAll() calls WriteMCPSnapshot() synchronously (tracked in #12)")
 
 
-def main() -> int:
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description="ForeverQuestXP Level 5: Performance & Memory Verification")
+    parser.add_argument("--metrics-out", type=Path, default=None, help="Optional path to write JSON metrics")
+    args = parser.parse_args(argv)
+
     errors: List[str] = []
     warnings: List[str] = []
 
-    run_lua_benchmarks(errors)
-    run_mcp_benchmarks(errors)
+    lua_benchmarks = run_lua_benchmarks(errors)
+    mcp_metrics = run_mcp_benchmarks(errors)
     run_static_wow_perf_audit(errors, warnings)
 
     for w in warnings:
         print(f"  [WARN] {w}")
     for e in errors:
         print(f"  [FAIL] {e}")
+
+    if args.metrics_out is not None:
+        metrics: Dict[str, Any] = {
+            "level": "L5",
+            "passed": len(errors) == 0,
+            "lua_benchmarks": lua_benchmarks,
+            "mcp": mcp_metrics,
+            "errors_count": len(errors),
+            "warnings_count": len(warnings),
+            "errors": errors,
+            "warnings": warnings,
+        }
+        args.metrics_out.parent.mkdir(parents=True, exist_ok=True)
+        args.metrics_out.write_text(json.dumps(metrics, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     if errors:
         print(f"\nPerformance verification FAILED ({len(errors)} error(s), {len(warnings)} warning(s))")

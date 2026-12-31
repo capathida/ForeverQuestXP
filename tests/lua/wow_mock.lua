@@ -53,6 +53,42 @@ local function makeWidget()
     return widget
 end
 
+local SECRET_SENTINEL = {}
+
+local function makeSecret(val)
+    local box = { [SECRET_SENTINEL] = true, _raw = val }
+    local function forbid(op)
+        return function()
+            error("attempt to perform " .. op .. " on a secret value (WoW Forever 1.60.1 mock)", 2)
+        end
+    end
+    setmetatable(box, {
+        __add = forbid("arithmetic (+)"),
+        __sub = forbid("arithmetic (-)"),
+        __mul = forbid("arithmetic (*)"),
+        __div = forbid("arithmetic (/)"),
+        __mod = forbid("arithmetic (%)"),
+        __pow = forbid("arithmetic (^)"),
+        __unm = forbid("unary minus"),
+        __lt = forbid("comparison (<)"),
+        __le = forbid("comparison (<=)"),
+        __eq = forbid("equality (==)"),
+        __index = forbid("index access"),
+        __newindex = forbid("index assignment"),
+        __call = forbid("call"),
+        __tostring = function() return "<secret:" .. tostring(val) .. ">" end,
+        __concat = function(a, b) return makeSecret(tostring(a) .. tostring(b)) end,
+    })
+    return box
+end
+
+local function isSecret(v)
+    return type(v) == "table" and rawget(v, SECRET_SENTINEL) == true
+end
+
+M.secretwrap = makeSecret
+M.issecretvalue = isSecret
+
 function M.install(opts)
     opts = opts or {}
     local state = {
@@ -62,6 +98,14 @@ function M.install(opts)
         xp = opts.xp or 1000,
         xpMax = opts.xpMax or 20000,
         inCombat = opts.inCombat or false,
+        inGroup = opts.inGroup or false,
+        groupMembers = opts.groupMembers or 0,
+        secretRestrictions = opts.secretRestrictions or false,
+        secretAuras = opts.secretAuras or false,
+        secretCooldowns = opts.secretCooldowns or false,
+        secretIdentity = opts.secretIdentity or false,
+        secretAuraMode = opts.secretAuraMode or "error", -- "error" | "table"
+        unitBuffs = opts.unitBuffs or {},
         mapID = opts.mapID or 1429,
         posX = opts.posX or 0.5,
         posY = opts.posY or 0.5,
@@ -77,6 +121,13 @@ function M.install(opts)
         timers = {},
     }
 
+    local function maybeSecret(v, flag)
+        if state.secretRestrictions or flag then
+            return makeSecret(v)
+        end
+        return v
+    end
+
     _G.ForeverQuestXPDB = nil
     _G.ForeverQuestXPCharDB = nil
     _G.SlashCmdList = {}
@@ -88,10 +139,13 @@ function M.install(opts)
     _G.GameTooltip = makeWidget()
     _G.BOOKTYPE_SPELL = "spell"
     _G.NUM_BAG_SLOTS = 4
+    _G.WOW_PROJECT_MAINLINE = 1
+    _G.WOW_PROJECT_ID = 1
     _G.RAID_CLASS_COLORS = {
         PALADIN = { r = 0.96, g = 0.55, b = 0.73 },
         WARRIOR = { r = 0.78, g = 0.61, b = 0.43 },
         MAGE = { r = 0.41, g = 0.80, b = 0.94 },
+        PRIEST = { r = 1.00, g = 1.00, b = 1.00 },
     }
     _G.Enum = {
         ItemClass = { Weapon = 2, Armor = 4 },
@@ -108,6 +162,9 @@ function M.install(opts)
         return makeWidget()
     end
 
+    _G.GetBuildInfo = function()
+        return "1.60.1", "70338", "Nov 4 2026", 16001
+    end
     _G.time = function() return state.now end
     _G.date = os.date
     _G.GetTime = function() return state.hiTime end
@@ -116,28 +173,63 @@ function M.install(opts)
     _G.UnitLevel = function() return state.level end
     _G.UnitXP = function() return state.xp end
     _G.UnitXPMax = function() return state.xpMax end
-    _G.UnitName = function() return state.name end
+    _G.UnitName = function(unit)
+        local n = (unit == "player" or not unit) and state.name or ("Member_" .. tostring(unit))
+        return maybeSecret(n, state.secretIdentity)
+    end
     _G.GetRealmName = function() return state.realm end
-    _G.UnitClass = function() return state.classEN, state.classEN, 2 end
-    _G.UnitRace = function() return state.raceEN, state.raceEN, 1 end
-    _G.UnitFactionGroup = function() return state.faction, state.faction end
-    _G.UnitExists = function(u) return u == "player" end
+    _G.UnitClass = function(unit)
+        local c = (unit == "player" or not unit) and state.classEN or "PRIEST"
+        return maybeSecret(c, state.secretIdentity), maybeSecret(c, state.secretIdentity), maybeSecret(2, state.secretIdentity)
+    end
+    _G.UnitRace = function()
+        return maybeSecret(state.raceEN, state.secretIdentity), maybeSecret(state.raceEN, state.secretIdentity), maybeSecret(1, state.secretIdentity)
+    end
+    _G.UnitFactionGroup = function()
+        return maybeSecret(state.faction, state.secretIdentity), maybeSecret(state.faction, state.secretIdentity)
+    end
+    _G.UnitGUID = function(unit)
+        local g = (unit == "npc") and "Creature-0-1234-0-56-12345-0000123456" or "Player-1234-00000001"
+        return maybeSecret(g, state.secretIdentity)
+    end
+    _G.UnitGroupRolesAssigned = function()
+        return maybeSecret("HEALER", state.secretIdentity)
+    end
+    _G.UnitCreatureType = function()
+        return maybeSecret("Undead", state.secretIdentity)
+    end
+    _G.UnitExists = function(u)
+        if u == "player" then return true end
+        if u == "target" and state.hasTarget then return true end
+        if state.inGroup and type(u) == "string" and string.find(u, "^party%d$") then
+            local idx = tonumber(string.match(u, "%d")) or 99
+            return idx <= state.groupMembers
+        end
+        return false
+    end
+    _G.UnitCanAttack = function() return state.hasTarget and true or false end
     _G.UnitIsUnit = function(a, b) return a == b end
-    _G.UnitHealth = function() return 1000 end
-    _G.UnitHealthMax = function() return 1000 end
-    _G.UnitPower = function() return 800 end
-    _G.UnitPowerMax = function() return 1000 end
-    _G.UnitPowerType = function() return 0, "MANA" end
-    _G.UnitAttackSpeed = function() return 3.4, nil end
+    _G.UnitHealth = function() return maybeSecret(1000, false) end
+    _G.UnitHealthMax = function() return maybeSecret(1000, false) end
+    _G.UnitPower = function() return maybeSecret(800, false) end
+    _G.UnitPowerMax = function() return maybeSecret(1000, false) end
+    _G.UnitPowerType = function() return maybeSecret(0, false), maybeSecret("MANA", false) end
+    _G.UnitThreatSituation = function() return maybeSecret(2, false) end
+    _G.UnitAttackSpeed = function() return maybeSecret(3.4, false), nil end
+    _G.UnitCastingInfo = function()
+        if not state.hasTarget then return nil end
+        return maybeSecret("Shadow Bolt", state.secretIdentity), nil, nil, nil, nil, nil, nil, maybeSecret(false, state.secretIdentity)
+    end
+    _G.UnitChannelInfo = function() return nil end
     _G.UnitIsDeadOrGhost = function() return false end
     _G.UnitIsConnected = function() return true end
     _G.GetRealZoneText = function() return state.zone end
     _G.GetSubZoneText = function() return state.subZone end
     _G.GetBindLocation = function() return "Stormwind City" end
     _G.GetMoney = function() return state.money end
-    _G.IsInGroup = function() return false end
-    _G.GetNumGroupMembers = function() return 0 end
-    _G.GetNumSubgroupMembers = function() return 0 end
+    _G.IsInGroup = function() return state.inGroup end
+    _G.GetNumGroupMembers = function() return state.inGroup and (state.groupMembers + 1) or 0 end
+    _G.GetNumSubgroupMembers = function() return state.inGroup and state.groupMembers or 0 end
     _G.GetNumQuestLogEntries = function() return 0, 0 end
     _G.GetQuestsCompleted = function() return {} end
     _G.IsQuestFlaggedCompleted = function() return false end
@@ -147,9 +239,50 @@ function M.install(opts)
     _G.GetNumSkillLines = function() return 0 end
     _G.IsShiftKeyDown = function() return false end
     _G.IsAddOnLoaded = function() return false end
-    _G.issecretvalue = function() return false end
+    _G.issecretvalue = isSecret
+    _G.issecrettable = function(v) return type(v) == "table" and isSecret(v) end
+    _G.canaccessvalue = function(v) return not isSecret(v) end
+    _G.secretwrap = makeSecret
     _G.securecall = function(fn, ...) return fn(...) end
     _G.StaticPopup_Visible = function() return nil end
+
+    _G.C_Secrets = {
+        HasSecretRestrictions = function() return state.secretRestrictions end,
+        ShouldAurasBeSecret = function() return state.secretAuras or state.secretRestrictions end,
+        ShouldCooldownsBeSecret = function() return state.secretCooldowns or state.secretRestrictions end,
+        ShouldUnitIdentityBeSecret = function() return state.secretIdentity or state.secretRestrictions end,
+    }
+
+    _G.C_UnitAuras = {
+        GetBuffDataByIndex = function(unit, index)
+            if state.secretAuras or state.secretRestrictions then
+                if state.secretAuraMode == "table" then
+                    return makeSecret({ name = "Secret Buff" })
+                end
+                error("Attempted to access secret aura data (WoW Forever 1.60.1 mock)")
+            end
+            local list = state.unitBuffs[unit]
+            return list and list[index] or nil
+        end,
+        GetDebuffDataByIndex = function()
+            if state.secretAuras or state.secretRestrictions then
+                if state.secretAuraMode == "table" then
+                    return makeSecret({ name = "Secret Debuff" })
+                end
+                error("Attempted to access secret aura data (WoW Forever 1.60.1 mock)")
+            end
+            return nil
+        end,
+    }
+
+    _G.C_Spell = {
+        GetSpellCooldown = function()
+            if state.secretCooldowns or state.secretRestrictions then
+                return { startTime = makeSecret(state.hiTime - 2), duration = makeSecret(10), isEnabled = true }
+            end
+            return { startTime = 0, duration = 0, isEnabled = true }
+        end,
+    }
 
     _G.C_Timer = {
         After = function(delay, fn)
