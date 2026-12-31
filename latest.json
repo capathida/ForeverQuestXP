@@ -1,13 +1,13 @@
 {
-  "timestamp": "2026-12-31T18:04:30Z",
+  "timestamp": "2026-12-31T18:14:52Z",
   "repo": "capathida/ForeverQuestXP",
-  "sha": "954c2b747f6ba1e4af244ca175ee04ff03bb3307",
-  "short_sha": "954c2b7",
+  "sha": "5a2a21755ba7390617a8b20faa60647bf332197b",
+  "short_sha": "5a2a217",
   "ref_name": "main",
   "event_name": "push",
-  "run_id": "53013386379",
-  "run_number": "14",
-  "commit_message": "ci: add post-merge and weekly CodeQL + Ruff Bandit SARIF workflow (#34)",
+  "run_id": "53014817943",
+  "run_number": "20",
+  "commit_message": "fix(gear): don't store Classic AH requiredLevel as itemLevel (#7) (#23)",
   "version": "0.16.0",
   "passed_levels": 5,
   "total_levels": 5,
@@ -42,7 +42,7 @@
     "errors": []
   },
   "l4": {
-    "total_loc": 15076,
+    "total_loc": 15087,
     "max_loc": 3312,
     "max_loc_module": "UI.lua",
     "warn_loc_threshold": 1500,
@@ -62,7 +62,7 @@
       },
       {
         "name": "Gear.lua",
-        "loc": 2267,
+        "loc": 2278,
         "functions": 38,
         "status": "WARN"
       },
@@ -96,7 +96,7 @@
     "warnings": [
       "[SIZE] Core.lua has 2043 LOC (>1500 LOC modularization target, see #2)",
       "[SIZE] Collector.lua has 2980 LOC (>1500 LOC modularization target, see #2)",
-      "[SIZE] Gear.lua has 2267 LOC (>1500 LOC modularization target, see #2)",
+      "[SIZE] Gear.lua has 2278 LOC (>1500 LOC modularization target, see #2)",
       "[SIZE] Combat.lua has 1981 LOC (>1500 LOC modularization target, see #2)",
       "[SIZE] UI.lua has 3312 LOC (>1500 LOC modularization target, see #2)",
       "[DEPLOY] deploy.ps1 still copies README.md to WoW AddOns folder (tracked in #20)"
@@ -108,7 +108,7 @@
       {
         "name": "Core XP scaling & decay (50k ops)",
         "ok": true,
-        "ms": 77.95,
+        "ms": 42.65,
         "budget_ms": 500,
         "mem_kb": 0.0,
         "budget_kb": 128
@@ -116,7 +116,7 @@
       {
         "name": "Core distance & travel formatting (50k ops)",
         "ok": true,
-        "ms": 105.76,
+        "ms": 57.1,
         "budget_ms": 800,
         "mem_kb": 0.0,
         "budget_kb": 128
@@ -124,7 +124,7 @@
       {
         "name": "HUD XP sync & rolling buckets (5k ops)",
         "ok": true,
-        "ms": 33.29,
+        "ms": 16.85,
         "budget_ms": 800,
         "mem_kb": 65.6,
         "budget_kb": 256
@@ -132,13 +132,13 @@
     ],
     "mcp": {
       "payload_kb": 174.9,
-      "parse_ms": 20.16,
+      "parse_ms": 11.17,
       "parse_budget_ms": 100.0,
       "peak_mem_mb": 1.53,
       "mem_budget_mb": 32.0,
       "parse_ok": true,
-      "tool_avg_ms": 20.51,
-      "tool_sweep_ms": 184.57,
+      "tool_avg_ms": 11.26,
+      "tool_sweep_ms": 101.38,
       "tool_budget_ms": 100.0,
       "tool_ok": true
     },
