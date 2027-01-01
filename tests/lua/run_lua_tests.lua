@@ -856,6 +856,39 @@ test("Architecture #2 (Phase 4a): Core/ and Modules/Quests/ preserve full API, 5
     assertTrue(type(ns.Collector.autoRoute) == "table" and type(ns.Collector.dungeonPacks) == "table", "Routing builds autoRoute & dungeonPacks")
 end)
 
+test("Architecture #2 (Phase 4b): Modules/Gear, Professions, Combat & HUD preserve full API and UIParent combat isolation", function()
+    wow.install({ level = 30, classEN = "PALADIN", xp = 5000, xpMax = 20000 })
+    local ns = wow.loadAddon(ADDON_FILES)
+    ns.InitSavedVariables()
+
+    -- Modules/Gear/*
+    assertTrue(type(ns.Gear.EnsureRewardIndex) == "function", "Modules/Gear/RewardIndex loaded")
+    assertTrue(type(ns.Gear.Scan) == "function" and type(ns.Gear.EquipBagUpgrade) == "function", "Modules/Gear/Scanner loaded")
+    assertTrue(type(ns.Gear.StartAHScan) == "function" and type(ns.Gear.TriggerAHSearch) == "function", "Modules/Gear/AHScanner loaded")
+    assertTrue(type(ns.Gear.SaveEquipmentSet) == "function" and type(ns.Gear.HandleLootMessage) == "function", "Modules/Gear/SetsAndLoot loaded")
+    local slots = ns.Gear.Scan()
+    assertEq(#slots, 17, "Gear.Scan returns all 17 slots")
+
+    -- Modules/Professions/*
+    assertTrue(type(ns.Professions.Scan) == "function" and type(ns.Professions.SnapshotBank) == "function", "Modules/Professions/Planner loaded")
+    assertTrue(type(ns.Professions.StartAHSellScan) == "function" and type(ns.Professions.OnAHSellResultsUpdate) == "function", "Modules/Professions/AHScanner loaded")
+    assertTrue(type(ns.Professions.Scan()) == "table", "Professions.Scan returns rows table")
+
+    -- Modules/Combat/*
+    assertTrue(type(ns.Combat.EvaluateGroupAndState) == "function" and type(ns.Combat.ScanTalents) == "function", "Modules/Combat/Engine loaded")
+    assertTrue(type(ns.Combat.BuildFrame) == "function" and type(ns.Combat.SyncSecureButtons) == "function", "Modules/Combat/HUD loaded")
+    assertTrue(type(ns.Combat.BuildPlaybookRows) == "function", "Modules/Combat/Playbook loaded")
+    local cFrame = ns.Combat.BuildFrame()
+    assertEq(cFrame:GetParent(), _G.UIParent, "Combat HUD parented directly to UIParent (zero main-frame taint)")
+    assertTrue(#ns.Combat.BuildPlaybookRows() >= 3, "Combat.BuildPlaybookRows populates playbook rows")
+
+    -- Modules/HUD/*
+    assertTrue(type(ns.HUD.GetCurrentMetrics) == "function" and type(ns.HUD.SyncXP) == "function", "Modules/HUD/Tracker loaded")
+    assertTrue(type(ns.HUD.BuildFrame) == "function" and type(ns.HUD.Update) == "function", "Modules/HUD/Frame loaded")
+    ns.HUD.Init()
+    assertTrue(ns.HUD.frame ~= nil and ns.HUD.frame:IsShown(), "HUD.Init builds and shows floating HUD")
+end)
+
 print(string.format("\nLua test summary: %d passed, %d failed", passed, failed))
 if failed > 0 then
     os.exit(1)
