@@ -732,6 +732,52 @@ test("Regression #11: Gear.EquipBagUpgrade verifies sync, async, BoE popup, and 
     assertEq(countMessages("Kunde inte utrusta"), 1, "failure message printed when equip did not happen")
 end)
 
+test("Architecture #2 (Phase 1): Export.lua preserves Collector export API and exposes ns.Export", function()
+    wow.install({ level = 30, classEN = "PALADIN" })
+    local ns = wow.loadAddon(ADDON_FILES)
+    ns.InitSavedVariables()
+
+    assertTrue(type(ns.Export) == "table", "ns.Export table exists")
+    assertEq(ns.Export.WriteMCPSnapshot, ns.Collector.WriteMCPSnapshot, "WriteMCPSnapshot alias matches")
+    assertEq(ns.Export.BuildExportJSON, ns.Collector.BuildExportJSON, "BuildExportJSON alias matches")
+    assertEq(ns.Export.BuildExportSummary, ns.Collector.BuildExportSummary, "BuildExportSummary alias matches")
+    assertEq(ns.Export.StripColorCodes("|cff4cc9f0Test|r"), "Test", "StripColorCodes removes WoW color codes")
+    assertEq(ns.Export.EscapeJSON('a"b\\c'), 'a\\"b\\\\c', "EscapeJSON escapes quotes and backslashes")
+
+    local jsonOut = ns.Collector.BuildExportJSON()
+    assertTrue(type(jsonOut) == "string" and jsonOut:find('"addon": "ForeverQuestXP"', 1, true) ~= nil, "BuildExportJSON valid")
+    local summaryOut = ns.Collector.BuildExportSummary()
+    assertTrue(type(summaryOut) == "string" and summaryOut:find("ForeverQuestXP Export", 1, true) ~= nil, "BuildExportSummary valid")
+end)
+
+test("Architecture #2 (Phase 1): Commands.lua and Events.lua bootstrap cleanly and preserve combat safety", function()
+    local st = wow.install({ level = 30, classEN = "PALADIN", secretIdentity = true })
+    local ns = wow.loadAddon(ADDON_FILES)
+    ns.InitSavedVariables()
+
+    assertEq(_G.SLASH_FOREVERQUESTXP1, "/fqxp", "primary slash command")
+    assertEq(_G.SLASH_FOREVERQUESTXP2, "/foreverquestxp", "secondary slash command")
+    assertTrue(type(_G.SlashCmdList["FOREVERQUESTXP"]) == "function", "slash handler registered")
+    assertTrue(type(ns.UI.SyncEscapeKeyCapture) == "function", "UI.SyncEscapeKeyCapture exposed for Events.lua")
+    assertTrue(type(ns.Events) == "table" and ns.Events.frame ~= nil, "ns.Events table & frame exposed")
+
+    local evs = ns.Events.frame._events
+    assertTrue(evs["ADDON_LOADED"], "ADDON_LOADED registered")
+    assertTrue(evs["PLAYER_REGEN_ENABLED"], "PLAYER_REGEN_ENABLED registered")
+    assertTrue(evs["PLAYER_LOGOUT"], "PLAYER_LOGOUT registered")
+    assertTrue(evs["BAG_UPDATE_DELAYED"], "BAG_UPDATE_DELAYED registered")
+
+    -- /fqxp debug must survive secret UnitRace safely
+    st.messages = {}
+    _G.SlashCmdList["FOREVERQUESTXP"]("debug")
+    assertTrue(#st.messages >= 1, "/fqxp debug printed status safely under secret identity")
+
+    -- OnEvent PLAYER_REGEN_ENABLED runs cleanly without throwing
+    local onEvent = ns.Events.frame:GetScript("OnEvent")
+    assertTrue(type(onEvent) == "function", "Events OnEvent script attached")
+    onEvent(ns.Events.frame, "PLAYER_REGEN_ENABLED")
+end)
+
 print(string.format("\nLua test summary: %d passed, %d failed", passed, failed))
 if failed > 0 then
     os.exit(1)
