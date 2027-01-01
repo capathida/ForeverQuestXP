@@ -6,6 +6,10 @@ Formatet bygger på [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) och
 
 ## [Unreleased]
 
+## [0.16.6] - 2027-01-01
+
+### Prestanda & Refaktorering
+- **modules:** Fas 4b av #2 — modularisera Gear, Professions, Combat & HUD ([#48](https://github.com/capathida/ForeverQuestXP/pull/48))
 ## [0.16.5] - 2027-01-01
 
 ### Prestanda & Refaktorering
@@ -41,7 +45,8 @@ Formatet bygger på [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) och
 ### Tillagt
 - Initial release av **ForeverQuestXP** för WoW: Forever (`Interface: 16001`) med 9 flikar (`/fqxp`), Leveling HUD, Paladin Coach HUD, Gear/AH-analys, Yrkesplan (Mining, Engineering, First Aid) samt read-only MCP-server (`mcp_server/foreverquestxp_mcp.py`).
 
-[Unreleased]: https://github.com/capathida/ForeverQuestXP/compare/v0.16.5...HEAD
+[Unreleased]: https://github.com/capathida/ForeverQuestXP/compare/v0.16.6...HEAD
+[0.16.6]: https://github.com/capathida/ForeverQuestXP/compare/v0.16.5...v0.16.6
 [0.16.5]: https://github.com/capathida/ForeverQuestXP/compare/v0.16.4...v0.16.5
 [0.16.4]: https://github.com/capathida/ForeverQuestXP/compare/v0.16.3...v0.16.4
 [0.16.3]: https://github.com/capathida/ForeverQuestXP/compare/v0.16.2...v0.16.3
