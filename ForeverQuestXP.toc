@@ -9,8 +9,11 @@
 
 Core.lua
 Collector.lua
+Modules\Quests\Export.lua
 Gear.lua
 Professions.lua
 Combat.lua
 HUD.lua
 UI.lua
+Commands.lua
+Events.lua
