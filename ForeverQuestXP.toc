@@ -7,13 +7,18 @@
 ## SavedVariables: ForeverQuestXPDB
 ## SavedVariablesPerCharacter: ForeverQuestXPCharDB
 
-Core.lua
+Core\Init.lua
+Core\WoWAPI.lua
+Core\Map.lua
+Core\QuestieAdapter.lua
 Data\Quests.lua
 Data\Gear.lua
 Data\Professions.lua
 Data\Combat.lua
 Data\HUD.lua
-Collector.lua
+Modules\Quests\Chains.lua
+Modules\Quests\Collector.lua
+Modules\Quests\Routing.lua
 Modules\Quests\Export.lua
 Gear.lua
 Professions.lua
