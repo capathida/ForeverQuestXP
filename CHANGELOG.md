@@ -6,6 +6,10 @@ Formatet bygger på [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) och
 
 ## [Unreleased]
 
+## [0.16.2] - 2027-01-01
+
+### Fixat
+- **combat,tests,ci:** skydda secret UnitIsUnit (#36), lägg till regressionstester för #7–#11 (#35) & fixa L3 bandit-status ([#37](https://github.com/capathida/ForeverQuestXP/pull/37))
 ## [0.16.1] - 2027-01-01
 
 ### Fixat
@@ -24,6 +28,7 @@ Formatet bygger på [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) och
 ### Tillagt
 - Initial release av **ForeverQuestXP** för WoW: Forever (`Interface: 16001`) med 9 flikar (`/fqxp`), Leveling HUD, Paladin Coach HUD, Gear/AH-analys, Yrkesplan (Mining, Engineering, First Aid) samt read-only MCP-server (`mcp_server/foreverquestxp_mcp.py`).
 
-[Unreleased]: https://github.com/capathida/ForeverQuestXP/compare/v0.16.1...HEAD
+[Unreleased]: https://github.com/capathida/ForeverQuestXP/compare/v0.16.2...HEAD
+[0.16.2]: https://github.com/capathida/ForeverQuestXP/compare/v0.16.1...v0.16.2
 [0.16.1]: https://github.com/capathida/ForeverQuestXP/releases/tag/v0.16.1
 [0.16.0]: https://github.com/capathida/ForeverQuestXP/releases/tag/v0.16.0
