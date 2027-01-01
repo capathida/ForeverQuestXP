@@ -1,13 +1,13 @@
 {
-  "timestamp": "2027-01-01T13:50:03Z",
+  "timestamp": "2027-01-01T14:25:41Z",
   "repo": "capathida/ForeverQuestXP",
-  "sha": "0842cca30f2566ca35f1904524d1adc1ca035725",
-  "short_sha": "0842cca",
+  "sha": "4d68e0a568d82384bf7bfb410ccbb476e047c71f",
+  "short_sha": "4d68e0a",
   "ref_name": "main",
   "event_name": "push",
-  "run_id": "53147226882",
-  "run_number": "56",
-  "commit_message": "chore(release): v0.16.4",
+  "run_id": "53151430283",
+  "run_number": "58",
+  "commit_message": "refactor(core,quests): split Core.lua into Core/ and Collector.lua into Modules/Quests/ (#2) (#47)",
   "version": "0.16.4",
   "passed_levels": 5,
   "total_levels": 5,
@@ -20,39 +20,57 @@
     "L5": "success"
   },
   "l1": {
-    "lua_files_checked": 27,
-    "luacheck_hygiene_warnings": 33,
+    "lua_files_checked": 32,
+    "luacheck_hygiene_warnings": 25,
     "luac_ok": true,
     "luacheck_critical_ok": true,
     "ruff_ok": true
   },
   "l2": {
-    "lua_passed": 28,
+    "lua_passed": 29,
     "lua_failed": 0,
     "python_passed": 24,
     "python_failed": 0,
-    "total_passed": 52,
+    "total_passed": 53,
     "total_failed": 0
   },
   "l3": {
-    "files_scanned": 57,
+    "files_scanned": 62,
     "errors_count": 0,
     "warnings_count": 0,
     "warnings": [],
     "errors": []
   },
   "l4": {
-    "total_loc": 15870,
-    "max_loc": 2389,
-    "max_loc_module": "Collector.lua",
+    "total_loc": 15909,
+    "max_loc": 2213,
+    "max_loc_module": "Gear.lua",
     "warn_loc_threshold": 1500,
     "max_loc_ceiling": 4000,
     "modules": [
       {
-        "name": "Core.lua",
-        "loc": 1968,
-        "functions": 71,
-        "status": "WARN"
+        "name": "Core/Init.lua",
+        "loc": 293,
+        "functions": 12,
+        "status": "OK"
+      },
+      {
+        "name": "Core/WoWAPI.lua",
+        "loc": 294,
+        "functions": 11,
+        "status": "OK"
+      },
+      {
+        "name": "Core/Map.lua",
+        "loc": 408,
+        "functions": 14,
+        "status": "OK"
+      },
+      {
+        "name": "Core/QuestieAdapter.lua",
+        "loc": 982,
+        "functions": 35,
+        "status": "OK"
       },
       {
         "name": "Data/Quests.lua",
@@ -85,10 +103,22 @@
         "status": "OK"
       },
       {
-        "name": "Collector.lua",
-        "loc": 2389,
-        "functions": 41,
-        "status": "WARN"
+        "name": "Modules/Quests/Chains.lua",
+        "loc": 772,
+        "functions": 22,
+        "status": "OK"
+      },
+      {
+        "name": "Modules/Quests/Collector.lua",
+        "loc": 814,
+        "functions": 8,
+        "status": "OK"
+      },
+      {
+        "name": "Modules/Quests/Routing.lua",
+        "loc": 833,
+        "functions": 11,
+        "status": "OK"
       },
       {
         "name": "Modules/Quests/Export.lua",
@@ -212,10 +242,8 @@
       }
     ],
     "errors_count": 0,
-    "warnings_count": 4,
+    "warnings_count": 2,
     "warnings": [
-      "[SIZE] Core.lua has 1968 LOC (>1500 LOC modularization target, see #2)",
-      "[SIZE] Collector.lua has 2389 LOC (>1500 LOC modularization target, see #2)",
       "[SIZE] Gear.lua has 2213 LOC (>1500 LOC modularization target, see #2)",
       "[SIZE] Combat.lua has 1870 LOC (>1500 LOC modularization target, see #2)"
     ],
@@ -226,7 +254,7 @@
       {
         "name": "Core XP scaling & decay (50k ops)",
         "ok": true,
-        "ms": 77.99,
+        "ms": 61.91,
         "budget_ms": 500,
         "mem_kb": 0.0,
         "budget_kb": 128
@@ -234,7 +262,7 @@
       {
         "name": "Core distance & travel formatting (50k ops)",
         "ok": true,
-        "ms": 92.33,
+        "ms": 74.07,
         "budget_ms": 800,
         "mem_kb": 0.0,
         "budget_kb": 128
@@ -242,7 +270,7 @@
       {
         "name": "HUD XP sync & rolling buckets (5k ops)",
         "ok": true,
-        "ms": 35.29,
+        "ms": 25.76,
         "budget_ms": 800,
         "mem_kb": 65.6,
         "budget_kb": 256
@@ -250,13 +278,13 @@
     ],
     "mcp": {
       "payload_kb": 174.9,
-      "parse_ms": 21.0,
+      "parse_ms": 16.18,
       "parse_budget_ms": 100.0,
       "peak_mem_mb": 1.53,
       "mem_budget_mb": 32.0,
       "parse_ok": true,
-      "tool_avg_ms": 21.23,
-      "tool_sweep_ms": 191.03,
+      "tool_avg_ms": 18.16,
+      "tool_sweep_ms": 163.48,
       "tool_budget_ms": 100.0,
       "tool_ok": true
     },
