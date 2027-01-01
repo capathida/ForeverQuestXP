@@ -51,6 +51,7 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
+          token: ${{ secrets.RELEASE_BOT_TOKEN || secrets.GITHUB_TOKEN }}
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -144,23 +145,65 @@ jobs:
               --github-output "$GITHUB_OUTPUT"
           fi
 
-      - name: Commit & push release branch and open/update Release PR
+      - name: Verify synchronized versions and links before publishing
+        if: steps.plan.outputs.should_bump == 'true'
+        run: python3 scripts/verify/check_architecture.py
+
+      - name: Publish directly to main (if permitted) or open/update Release PR
         id: release_pr
         if: steps.plan.outputs.should_bump == 'true'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_BOT_TOKEN || secrets.GITHUB_TOKEN }}
+          HAS_BOT_TOKEN: ${{ secrets.RELEASE_BOT_TOKEN != '' }}
           RELEASE_BRANCH: ${{ steps.meta.outputs.release_branch }}
           EXISTING_PR: ${{ steps.meta.outputs.existing_pr_number }}
           NEW_VERSION: ${{ steps.plan.outputs.new_version }}
           PR_TITLE: ${{ steps.plan.outputs.pr_title }}
         run: |
+          TAG="v${NEW_VERSION}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          git checkout -B "$RELEASE_BRANCH"
           git add ForeverQuestXP.toc Core.lua mcp_server/foreverquestxp_mcp.py README.md docs/FEATURES.md CHANGELOG.md
           git commit -m "$PR_TITLE"
           HEAD_SHA="$(git rev-parse HEAD)"
+
+          # 1. Direkt-push till main (utan separat Release-PR) när RELEASE_BOT_TOKEN har bypass på Protect main
+          if [ "$HAS_BOT_TOKEN" = "true" ] && [ -z "$EXISTING_PR" ]; then
+            if git push origin HEAD:main; then
+              echo "Direkt-push till main lyckades (${HEAD_SHA}) – ingen separat Release-PR behövs!"
+
+              if ! git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+                git tag -a "$TAG" "$HEAD_SHA" -m "ForeverQuestXP ${TAG}"
+                git push origin "$TAG"
+              fi
+
+              if ! gh release view "$TAG" >/dev/null 2>&1; then
+                gh release create "$TAG" \
+                  --target "$HEAD_SHA" \
+                  --title "ForeverQuestXP ${TAG}" \
+                  --notes-file /tmp/release-notes.md
+              fi
+
+              {
+                echo ""
+                echo "### ✅ Publicerad direkt på \`main\`: \`${TAG}\`"
+                echo "- **Commit:** \`${HEAD_SHA:0:7}\` (ingen separat Release-PR)"
+                echo "- **Git-tagg & GitHub Release:** \`${TAG}\`"
+                echo "- **Post-merge CI & Dashboard:** triggas automatiskt av \`RELEASE_BOT_TOKEN\`"
+              } >> "$GITHUB_STEP_SUMMARY"
+
+              echo "direct_pushed=true" >> "$GITHUB_OUTPUT"
+              echo "auto_merge_enabled=false" >> "$GITHUB_OUTPUT"
+              echo "head_sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+              exit 0
+            else
+              echo "Direkt-push till main avvisades av ruleset – faller tillbaka till Release-PR med Auto-Merge."
+            fi
+          fi
+
+          # 2. Fallback: Release-PR på chore/release-auto-bump med Auto-Merge
+          git checkout -B "$RELEASE_BRANCH"
           git push --force origin "$RELEASE_BRANCH"
 
           if [ -n "$EXISTING_PR" ]; then
@@ -173,8 +216,10 @@ jobs:
 
           gh pr edit "$PR_NUM" --add-label release || true
 
-          # Dispatch Multi-Level Verification directly on the release branch so Verification Summary attaches to HEAD_SHA
-          gh workflow run verify.yml --ref "$RELEASE_BRANCH"
+          if [ "$HAS_BOT_TOKEN" != "true" ]; then
+            echo "::warning::Secret RELEASE_BOT_TOKEN saknas – fallback till GITHUB_TOKEN kan leda till action_required på Release-PR #$PR_NUM och uteblivna post-merge-triggers. Se docs/VERSIONING.md."
+            gh workflow run verify.yml --ref "$RELEASE_BRANCH" || true
+          fi
 
           # Enable native GitHub Auto-Merge (squash + delete branch) when permitted by repo settings
           if gh pr merge "$PR_NUM" --auto --squash --delete-branch; then
@@ -184,13 +229,15 @@ jobs:
             echo "auto_merge_enabled=false" >> "$GITHUB_OUTPUT"
           fi
 
+          echo "direct_pushed=false" >> "$GITHUB_OUTPUT"
           echo "pr_number=$PR_NUM" >> "$GITHUB_OUTPUT"
           echo "head_sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
 
       - name: Wait for Auto-Merge and publish git tag + GitHub Release
-        if: steps.plan.outputs.should_bump == 'true' && steps.release_pr.outputs.auto_merge_enabled == 'true'
+        if: steps.plan.outputs.should_bump == 'true' && steps.release_pr.outputs.direct_pushed != 'true' && steps.release_pr.outputs.auto_merge_enabled == 'true'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_BOT_TOKEN || secrets.GITHUB_TOKEN }}
+          HAS_BOT_TOKEN: ${{ secrets.RELEASE_BOT_TOKEN != '' }}
           PR_NUM: ${{ steps.release_pr.outputs.pr_number }}
           EXPECTED_HEAD_SHA: ${{ steps.release_pr.outputs.head_sha }}
           NEW_VERSION: ${{ steps.plan.outputs.new_version }}
@@ -240,8 +287,10 @@ jobs:
               --notes-file /tmp/release-notes.md
           fi
 
-          # Refresh CI dashboard & Shields.io badges on main/gh-pages with the new version
-          gh workflow run verify.yml --ref main || true
+          # Refresh CI dashboard & Shields.io badges if fallback GITHUB_TOKEN did not trigger push on main
+          if [ "$HAS_BOT_TOKEN" != "true" ]; then
+            gh workflow run verify.yml --ref main || true
+          fi
 
           {
             echo ""
@@ -271,6 +320,7 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
+          token: ${{ secrets.RELEASE_BOT_TOKEN || secrets.GITHUB_TOKEN }}
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -286,7 +336,7 @@ jobs:
 
       - name: Create git tag and GitHub Release (idempotent)
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_BOT_TOKEN || secrets.GITHUB_TOKEN }}
           NEW_VERSION: ${{ steps.notes.outputs.version }}
           MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
         run: |
