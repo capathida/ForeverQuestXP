@@ -28,6 +28,8 @@ DEPLOY_FILE = REPO_ROOT / "deploy.ps1"
 CORE_FILE = REPO_ROOT / "Core.lua"
 MCP_FILE = REPO_ROOT / "mcp_server" / "foreverquestxp_mcp.py"
 README_FILE = REPO_ROOT / "README.md"
+FEATURES_FILE = REPO_ROOT / "docs" / "FEATURES.md"
+CHANGELOG_FILE = REPO_ROOT / "CHANGELOG.md"
 
 WARN_LOC_THRESHOLD = 1500
 MAX_LOC_CEILING = 4000
@@ -153,11 +155,13 @@ def check_version_consistency(meta: Dict[str, str], errors: List[str], warnings:
     core_ver = _extract_version(CORE_FILE, r'ns\.VERSION\s*=\s*"([^"]+)"')
     mcp_ver = _extract_version(MCP_FILE, r'SERVER_VERSION\s*=\s*"([^"]+)"')
     readme_ver = _extract_version(README_FILE, r"Version-v([0-9]+\.[0-9]+\.[0-9]+)")
+    features_ver = _extract_version(FEATURES_FILE, r"Funktioner i ForeverQuestXP \(v([0-9]+\.[0-9]+\.[0-9]+)\)")
 
     versions = {
         "Core.lua": core_ver,
         "mcp_server/foreverquestxp_mcp.py": mcp_ver,
         "README.md": readme_ver,
+        "docs/FEATURES.md": features_ver,
     }
     # Allow BigWigsMods packager placeholder in .toc (see #1)
     if toc_ver and toc_ver != "@project-version@":
@@ -173,11 +177,11 @@ def check_version_consistency(meta: Dict[str, str], errors: List[str], warnings:
     if len(present) > 1:
         errors.append(f"[VERSION] Version mismatch across repository files: {versions}")
 
-    return core_ver or toc_ver or mcp_ver or readme_ver
+    return core_ver or toc_ver or mcp_ver or readme_ver or features_ver
 
 
 def check_markdown_links(errors: List[str]) -> int:
-    md_files = [README_FILE] + sorted((REPO_ROOT / "docs").glob("*.md"))
+    md_files = [README_FILE] + ([CHANGELOG_FILE] if CHANGELOG_FILE.exists() else []) + sorted((REPO_ROOT / "docs").glob("*.md"))
     link_pat = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
     img_pat = re.compile(r'<img\s+[^>]*src="([^"]+)"')
     checked = 0
