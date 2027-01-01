@@ -1,4 +1,4 @@
-# Funktioner i ForeverQuestXP (v0.16.1)
+# Funktioner i ForeverQuestXP (v0.16.2)
 
 ForeverQuestXP är ett komplett leveling-, gear-, yrkes- och Paladin-stridsaddon byggt för **World of Warcraft: Forever** (`Interface: 16001`), med valfritt stöd för **QuestieDB** för fullständig quest-, kedje- och belöningsanalys.
 
