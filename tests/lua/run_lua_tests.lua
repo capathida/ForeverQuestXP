@@ -812,6 +812,20 @@ test("Architecture #2 (Phase 2): UI/ Tab Registry registers all 9 tabs and rende
     assertEq(#_G.UISpecialFrames, 0, "Zero UISpecialFrames mutations (zero ESC taint)")
 end)
 
+test("Architecture #2 (Phase 3): Static Data/ modules load cleanly and serve Quests, Gear, Professions, Combat & HUD tables", function()
+    wow.install({ level = 30, classEN = "PALADIN" })
+    local ns = wow.loadAddon(ADDON_FILES)
+    ns.InitSavedVariables()
+
+    assertTrue(type(ns.Data) == "table", "ns.Data namespace exists")
+    assertTrue(type(ns.Data.Quests) == "table" and ns.Data.Quests.SHORT_DUNGEON_NAMES["The Deadmines"] == "Deadmines", "Data/Quests loaded")
+    assertEq(ns.ShortDungeonName("The Deadmines"), "Deadmines", "Core ShortDungeonName uses Data/Quests")
+    assertTrue(type(ns.Data.Gear) == "table" and type(ns.Data.Gear.CLASS_PROFILES.PALADIN) == "table" and #ns.Data.Gear.SLOT_DEFS == 17, "Data/Gear loaded")
+    assertTrue(type(ns.Data.Professions) == "table" and ns.Data.Professions.MAT_DB[2770] ~= nil and #ns.Data.Professions.ENG_ROADMAP > 10, "Data/Professions loaded")
+    assertTrue(type(ns.Data.Combat) == "table" and ns.Data.Combat.SPELL_CATALOG.MIGHT ~= nil and #ns.Data.Combat.DUNGEON_TACTICS >= 10, "Data/Combat loaded")
+    assertTrue(type(ns.Data.HUD) == "table" and ns.Data.HUD.MAJOR_HUBS["Stormwind City"] == true and #ns.Data.HUD.PALADIN_MILESTONES >= 5, "Data/HUD loaded")
+end)
+
 print(string.format("\nLua test summary: %d passed, %d failed", passed, failed))
 if failed > 0 then
     os.exit(1)

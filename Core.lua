@@ -528,63 +528,10 @@ function ns.FormatTravelTime(seconds)
     end
 end
 
-local INN_BIND_TO_ZONE = {
-    ["goldshire"] = "Elwynn Forest",
-    ["lion's pride inn"] = "Elwynn Forest",
-    ["sentinel hill"] = "Westfall",
-    ["lakeshire"] = "Redridge Mountains",
-    ["darkshire"] = "Duskwood",
-    ["scarlet raven tavern"] = "Duskwood",
-    ["kharanos"] = "Dun Morogh",
-    ["thunderbrew distillery"] = "Dun Morogh",
-    ["thelsamar"] = "Loch Modan",
-    ["stoutlager inn"] = "Loch Modan",
-    ["menethil harbor"] = "Wetlands",
-    ["deepwater tavern"] = "Wetlands",
-    ["southshore"] = "Hillsbrad Foothills",
-    ["refuge pointe"] = "Arathi Highlands",
-    ["aerie peak"] = "The Hinterlands",
-    ["auberdine"] = "Darkshore",
-    ["dolanaar"] = "Teldrassil",
-    ["astranaar"] = "Ashenvale",
-    ["talonbranch glade"] = "Felwood",
-    ["nijel's point"] = "Desolace",
-    ["feathermoon stronghold"] = "Feralas",
-    ["thalanaar"] = "Feralas",
-    ["theramore isle"] = "Dustwallow Marsh",
-    ["booty bay"] = "Stranglethorn Vale",
-    ["salty sailor tavern"] = "Stranglethorn Vale",
-    ["ratchet"] = "The Barrens",
-    ["gadgetzan"] = "Tanaris",
-    ["everlook"] = "Winterspring",
-    ["cenarion hold"] = "Silithus",
-    ["light's hope chapel"] = "Eastern Plaguelands",
-    ["morgan's vigil"] = "Burning Steppes",
-    ["nethergarde keep"] = "Blasted Lands",
-    ["stonard"] = "Swamp of Sorrows",
-    ["kargath"] = "Badlands",
-    ["hammerfall"] = "Arathi Highlands",
-    ["tarren mill"] = "Hillsbrad Foothills",
-    ["the sepulcher"] = "Silverpine Forest",
-    ["brill"] = "Tirisfal Glades",
-    ["razor hill"] = "Durotar",
-    ["the crossroads"] = "The Barrens",
-    ["camp taurajo"] = "The Barrens",
-    ["sun rock retreat"] = "Stonetalon Mountains",
-    ["freewind post"] = "Thousand Needles",
-    ["shadowprey village"] = "Desolace",
-    ["camp mojache"] = "Feralas",
-    ["brackenwall village"] = "Dustwallow Marsh",
-    ["splintertree post"] = "Ashenvale",
-    ["zoram'gar outpost"] = "Ashenvale",
-    ["bloodhoof village"] = "Mulgore",
-    ["grom'gol base camp"] = "Stranglethorn Vale",
-    ["revantusk village"] = "The Hinterlands",
-}
-
 function API.GetHearthstoneInfo()
     local bindLoc = (GetBindLocation and GetBindLocation()) or ""
-    local bindZone = INN_BIND_TO_ZONE[string.lower(bindLoc)] or bindLoc
+    local innMap = ns.Data and ns.Data.Quests and ns.Data.Quests.INN_BIND_TO_ZONE
+    local bindZone = (innMap and innMap[string.lower(bindLoc)]) or bindLoc
     local hasHS = false
     if GetItemCount then
         local okC, cnt = pcall(GetItemCount, 6948)
@@ -1156,33 +1103,11 @@ function DB.GetDungeonName(areaID)
     return nil
 end
 
-local SHORT_DUNGEON_NAMES = {
-    ["The Deadmines"] = "Deadmines",
-    ["The Stockade"] = "Stockade",
-    ["Blackfathom Deeps"] = "BFD",
-    ["Shadowfang Keep"] = "SFK",
-    ["Wailing Caverns"] = "WC",
-    ["Ragefire Chasm"] = "RFC",
-    ["Gnomeregan"] = "Gnomer",
-    ["Razorfen Kraul"] = "RFK",
-    ["Razorfen Downs"] = "RFD",
-    ["Scarlet Monastery"] = "SM",
-    ["Zul'Farrak"] = "ZF",
-    ["Blackrock Depths"] = "BRD",
-    ["Lower Blackrock Spire"] = "LBRS",
-    ["Upper Blackrock Spire"] = "UBRS",
-    ["Stratholme"] = "Strat",
-    ["Scholomance"] = "Scholo",
-    ["Dire Maul"] = "DM",
-    ["The Temple of Atal'Hakkar"] = "ST",
-    ["Sunken Temple"] = "ST",
-    ["Excavation Site: Wetlands"] = "Excavation",
-}
-
 function ns.ShortDungeonName(fullName)
     if not fullName or fullName == "" then return nil end
-    if SHORT_DUNGEON_NAMES[fullName] then
-        return SHORT_DUNGEON_NAMES[fullName]
+    local shortNames = ns.Data and ns.Data.Quests and ns.Data.Quests.SHORT_DUNGEON_NAMES
+    if shortNames and shortNames[fullName] then
+        return shortNames[fullName]
     end
     local stripped = string.gsub(fullName, "^The ", "")
     if #stripped > 14 then
