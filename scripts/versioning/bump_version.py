@@ -314,11 +314,18 @@ def determine_bump(
     )
 
 
+def _find_core_version_file(repo_root: Path = REPO_ROOT) -> Path:
+    """Locate the core Lua file declaring ns.VERSION (Core/Init.lua or legacy Core.lua)."""
+    for rel in ("Core/Init.lua", "Core.lua"):
+        candidate = repo_root / rel
+        if candidate.exists():
+            return candidate
+    raise FileNotFoundError(f"Missing Core/Init.lua or Core.lua under {repo_root}")
+
+
 def read_current_version(repo_root: Path = REPO_ROOT) -> str:
-    """Read the canonical current version from Core.lua (cross-checked with .toc/MCP)."""
-    core_path = repo_root / "Core.lua"
-    if not core_path.exists():
-        raise FileNotFoundError(f"Missing {core_path}")
+    """Read the canonical current version from Core/Init.lua or Core.lua."""
+    core_path = _find_core_version_file(repo_root)
     match = re.search(r'ns\.VERSION\s*=\s*"([^"]+)"', core_path.read_text(encoding="utf-8"))
     if not match:
         raise ValueError(f"Could not locate ns.VERSION in {core_path}")
@@ -355,9 +362,9 @@ def apply_version_update(repo_root: Path, new_version: str) -> List[str]:
             if _replace_once(toc_path, r"^(##\s*Version\s*:\s*).*$", rf"\g<1>{new_version}", flags=re.MULTILINE):
                 changed.append("ForeverQuestXP.toc")
 
-    core_path = repo_root / "Core.lua"
+    core_path = _find_core_version_file(repo_root)
     if _replace_once(core_path, r'(ns\.VERSION\s*=\s*")[^"]+(")', rf"\g<1>{new_version}\g<2>"):
-        changed.append("Core.lua")
+        changed.append(core_path.relative_to(repo_root).as_posix())
 
     mcp_path = repo_root / "mcp_server" / "foreverquestxp_mcp.py"
     if _replace_once(mcp_path, r'(SERVER_VERSION\s*=\s*")[^"]+(")', rf"\g<1>{new_version}\g<2>"):

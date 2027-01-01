@@ -337,6 +337,26 @@ function M.install(opts)
     return state
 end
 
+function M.parseToc(tocPath)
+    local path = tocPath or "ForeverQuestXP.toc"
+    local fh, err = io.open(path, "r")
+    if not fh then
+        error("Failed to open TOC file '" .. tostring(path) .. "': " .. tostring(err))
+    end
+    local files = {}
+    for raw in fh:lines() do
+        local line = raw:gsub("\r$", ""):match("^%s*(.-)%s*$")
+        if line ~= "" and line:sub(1, 1) ~= "#" then
+            local normalized = line:gsub("\\", "/")
+            if normalized:lower():match("%.lua$") then
+                files[#files + 1] = normalized
+            end
+        end
+    end
+    fh:close()
+    return files
+end
+
 function M.loadAddon(files)
     local ns = {}
     for _, path in ipairs(files) do
@@ -347,6 +367,10 @@ function M.loadAddon(files)
         chunk("ForeverQuestXP", ns)
     end
     return ns
+end
+
+function M.loadAddonFromToc(tocPath)
+    return M.loadAddon(M.parseToc(tocPath))
 end
 
 return M
