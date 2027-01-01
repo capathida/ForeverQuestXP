@@ -826,6 +826,36 @@ test("Architecture #2 (Phase 3): Static Data/ modules load cleanly and serve Que
     assertTrue(type(ns.Data.HUD) == "table" and ns.Data.HUD.MAJOR_HUBS["Stormwind City"] == true and #ns.Data.HUD.PALADIN_MILESTONES >= 5, "Data/HUD loaded")
 end)
 
+test("Architecture #2 (Phase 4a): Core/ and Modules/Quests/ preserve full API, 53-bit masks, chains, routing & refresh", function()
+    wow.install({ level = 30, classEN = "PALADIN" })
+    _G.C_QuestLog.GetAllCompletedQuestIDs = function() return { 10, 20 } end
+    local ns = wow.loadAddon(ADDON_FILES)
+    ns.InitSavedVariables()
+
+    assertEq(ADDON_FILES[1], "Core/Init.lua", "Core/Init.lua is first TOC entry")
+    assertTrue(type(ns.VERSION) == "string" and #ns.VERSION > 0, "Core/Init exposes ns.VERSION")
+    assertTrue(type(ns.API.GetQuestLogEntries) == "function" and type(ns.QueueQuestTitleLoad) == "function", "Core/WoWAPI loaded")
+    assertTrue(type(ns.API.ClearAreaMapCache) == "function" and type(ns.API.OpenQuestOnMap) == "function", "Core/Map loaded")
+    assertTrue(type(ns.DB.DetectBackend) == "function" and ns.DB.ResolveZoneName(-141) == "Paladin", "Core/QuestieAdapter loaded")
+    ns.API.ClearAreaMapCache()
+
+    -- Modules/Quests/Chains.lua: 53-bit Skyborne mask & breadcrumb checks
+    assertTrue(ns.Collector.HasBitOverlap(77, 4294967296), "53-bit Skyborne Alliance legacy bitmask match")
+    assertTrue(ns.Collector.HasBitOverlap(1, 1) and not ns.Collector.HasBitOverlap(2, 1), "53-bit standard bitmask overlap")
+    assertTrue(ns.Collector.IsPureBreadcrumbQuest({
+        questID = 9999,
+        hasObjectives = false,
+        startedBy = { { 100 } },
+        finishedBy = { { 200 } },
+    }), "Pure breadcrumb detected")
+
+    -- Modules/Quests/Collector.lua & Routing.lua end-to-end RefreshAll
+    ns.Collector.RefreshAll()
+    assertEq(#ns.Collector.completedList, 2, "ScanCompleted populates completedList")
+    assertTrue(type(ns.Collector.GetCoachTip) == "function" and type(ns.Collector.GetCoachTip()) == "string", "Routing GetCoachTip returns string")
+    assertTrue(type(ns.Collector.autoRoute) == "table" and type(ns.Collector.dungeonPacks) == "table", "Routing builds autoRoute & dungeonPacks")
+end)
+
 print(string.format("\nLua test summary: %d passed, %d failed", passed, failed))
 if failed > 0 then
     os.exit(1)
