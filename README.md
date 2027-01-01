@@ -4,7 +4,7 @@
 
 ### Din in-game leveling-coach och allt-i-ett-assistent för World of Warcraft: Forever
 
-[![Version](https://img.shields.io/badge/Version-v0.16.4-4cc9f0?style=for-the-badge)](ForeverQuestXP.toc)
+[![Version](https://img.shields.io/badge/Version-v0.16.5-4cc9f0?style=for-the-badge)](ForeverQuestXP.toc)
 [![WoW Forever](https://img.shields.io/badge/WoW%20Forever-16001-f4a261?style=for-the-badge)](ForeverQuestXP.toc)
 [![QuestieDB](https://img.shields.io/badge/QuestieDB-Optional-2a9d8f?style=for-the-badge)](docs/FEATURES.md)
 [![MCP-Server](https://img.shields.io/badge/MCP--Server-Inkluderad-9b5de5?style=for-the-badge)](docs/MCP_SETUP.md)
