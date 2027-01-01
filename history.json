@@ -1366,5 +1366,157 @@
       ],
       "errors": []
     }
+  },
+  {
+    "timestamp": "2027-01-01T12:21:18Z",
+    "repo": "capathida/ForeverQuestXP",
+    "sha": "82c389a6362b46f6c274807fe814c7bd8437f3ab",
+    "short_sha": "82c389a",
+    "ref_name": "main",
+    "event_name": "workflow_dispatch",
+    "run_id": "53137566331",
+    "run_number": "37",
+    "commit_message": "",
+    "version": "0.16.2",
+    "passed_levels": 5,
+    "total_levels": 5,
+    "all_passed": true,
+    "levels": {
+      "L1": "success",
+      "L2": "success",
+      "L3": "success",
+      "L4": "success",
+      "L5": "success"
+    },
+    "l1": {
+      "lua_files_checked": 7,
+      "luacheck_hygiene_warnings": 35,
+      "luac_ok": true,
+      "luacheck_critical_ok": true,
+      "ruff_ok": true
+    },
+    "l2": {
+      "lua_passed": 23,
+      "lua_failed": 0,
+      "python_passed": 17,
+      "python_failed": 0,
+      "total_passed": 40,
+      "total_failed": 0
+    },
+    "l3": {
+      "files_scanned": 35,
+      "errors_count": 0,
+      "warnings_count": 0,
+      "warnings": [],
+      "errors": []
+    },
+    "l4": {
+      "total_loc": 15413,
+      "max_loc": 3395,
+      "max_loc_module": "UI.lua",
+      "warn_loc_threshold": 1500,
+      "max_loc_ceiling": 4000,
+      "modules": [
+        {
+          "name": "Core.lua",
+          "loc": 2043,
+          "functions": 71,
+          "status": "WARN"
+        },
+        {
+          "name": "Collector.lua",
+          "loc": 2980,
+          "functions": 46,
+          "status": "WARN"
+        },
+        {
+          "name": "Gear.lua",
+          "loc": 2411,
+          "functions": 43,
+          "status": "WARN"
+        },
+        {
+          "name": "Professions.lua",
+          "loc": 1426,
+          "functions": 19,
+          "status": "OK"
+        },
+        {
+          "name": "Combat.lua",
+          "loc": 2000,
+          "functions": 33,
+          "status": "WARN"
+        },
+        {
+          "name": "HUD.lua",
+          "loc": 1158,
+          "functions": 32,
+          "status": "OK"
+        },
+        {
+          "name": "UI.lua",
+          "loc": 3395,
+          "functions": 42,
+          "status": "WARN"
+        }
+      ],
+      "errors_count": 0,
+      "warnings_count": 6,
+      "warnings": [
+        "[SIZE] Core.lua has 2043 LOC (>1500 LOC modularization target, see #2)",
+        "[SIZE] Collector.lua has 2980 LOC (>1500 LOC modularization target, see #2)",
+        "[SIZE] Gear.lua has 2411 LOC (>1500 LOC modularization target, see #2)",
+        "[SIZE] Combat.lua has 2000 LOC (>1500 LOC modularization target, see #2)",
+        "[SIZE] UI.lua has 3395 LOC (>1500 LOC modularization target, see #2)",
+        "[DEPLOY] deploy.ps1 still copies README.md to WoW AddOns folder (tracked in #20)"
+      ],
+      "errors": []
+    },
+    "l5": {
+      "lua_benchmarks": [
+        {
+          "name": "Core XP scaling & decay (50k ops)",
+          "ok": true,
+          "ms": 61.74,
+          "budget_ms": 500,
+          "mem_kb": 0.0,
+          "budget_kb": 128
+        },
+        {
+          "name": "Core distance & travel formatting (50k ops)",
+          "ok": true,
+          "ms": 92.72,
+          "budget_ms": 800,
+          "mem_kb": 0.0,
+          "budget_kb": 128
+        },
+        {
+          "name": "HUD XP sync & rolling buckets (5k ops)",
+          "ok": true,
+          "ms": 28.92,
+          "budget_ms": 800,
+          "mem_kb": 65.6,
+          "budget_kb": 256
+        }
+      ],
+      "mcp": {
+        "payload_kb": 174.9,
+        "parse_ms": 17.36,
+        "parse_budget_ms": 100.0,
+        "peak_mem_mb": 1.53,
+        "mem_budget_mb": 32.0,
+        "parse_ok": true,
+        "tool_avg_ms": 17.88,
+        "tool_sweep_ms": 160.9,
+        "tool_budget_ms": 100.0,
+        "tool_ok": true
+      },
+      "errors_count": 0,
+      "warnings_count": 1,
+      "warnings": [
+        "[WOW-PERF-ADVISORY] Collector.RefreshAll() calls WriteMCPSnapshot() synchronously (tracked in #12)"
+      ],
+      "errors": []
+    }
   }
 ]
