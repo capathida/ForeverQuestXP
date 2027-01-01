@@ -1,13 +1,13 @@
 {
-  "timestamp": "2027-01-01T13:00:02Z",
+  "timestamp": "2027-01-01T13:17:05Z",
   "repo": "capathida/ForeverQuestXP",
-  "sha": "314f20c94ebc713b94a56cd70b56c1570dc78e1d",
-  "short_sha": "314f20c",
+  "sha": "205ef40f57ee9be837d81c792c1a7bb153a721b5",
+  "short_sha": "205ef40",
   "ref_name": "main",
   "event_name": "push",
-  "run_id": "53141772200",
-  "run_number": "43",
-  "commit_message": "refactor(quests,events): extract Commands, Events and Export modules (#2) (#42)",
+  "run_id": "53143719279",
+  "run_number": "47",
+  "commit_message": "refactor(ui): modularize UI.lua into UI/ with Tab Registry (#2) (#44)",
   "version": "0.16.2",
   "passed_levels": 5,
   "total_levels": 5,
@@ -20,31 +20,31 @@
     "L5": "success"
   },
   "l1": {
-    "lua_files_checked": 10,
-    "luacheck_hygiene_warnings": 35,
+    "lua_files_checked": 22,
+    "luacheck_hygiene_warnings": 33,
     "luac_ok": true,
     "luacheck_critical_ok": true,
     "ruff_ok": true
   },
   "l2": {
-    "lua_passed": 26,
+    "lua_passed": 27,
     "lua_failed": 0,
     "python_passed": 23,
     "python_failed": 0,
-    "total_passed": 49,
+    "total_passed": 50,
     "total_failed": 0
   },
   "l3": {
-    "files_scanned": 40,
+    "files_scanned": 52,
     "errors_count": 0,
     "warnings_count": 0,
     "warnings": [],
     "errors": []
   },
   "l4": {
-    "total_loc": 15457,
-    "max_loc": 2833,
-    "max_loc_module": "UI.lua",
+    "total_loc": 15767,
+    "max_loc": 2421,
+    "max_loc_module": "Collector.lua",
     "warn_loc_threshold": 1500,
     "max_loc_ceiling": 4000,
     "modules": [
@@ -91,10 +91,82 @@
         "status": "OK"
       },
       {
-        "name": "UI.lua",
-        "loc": 2833,
-        "functions": 36,
-        "status": "WARN"
+        "name": "UI/Widgets.lua",
+        "loc": 294,
+        "functions": 12,
+        "status": "OK"
+      },
+      {
+        "name": "UI/Dialogs.lua",
+        "loc": 141,
+        "functions": 3,
+        "status": "OK"
+      },
+      {
+        "name": "UI/Minimap.lua",
+        "loc": 70,
+        "functions": 2,
+        "status": "OK"
+      },
+      {
+        "name": "UI/Frame.lua",
+        "loc": 751,
+        "functions": 11,
+        "status": "OK"
+      },
+      {
+        "name": "UI/TabDone.lua",
+        "loc": 139,
+        "functions": 1,
+        "status": "OK"
+      },
+      {
+        "name": "UI/TabActive.lua",
+        "loc": 260,
+        "functions": 1,
+        "status": "OK"
+      },
+      {
+        "name": "UI/TabNearby.lua",
+        "loc": 236,
+        "functions": 1,
+        "status": "OK"
+      },
+      {
+        "name": "UI/TabChains.lua",
+        "loc": 197,
+        "functions": 1,
+        "status": "OK"
+      },
+      {
+        "name": "UI/TabZones.lua",
+        "loc": 160,
+        "functions": 1,
+        "status": "OK"
+      },
+      {
+        "name": "UI/TabGear.lua",
+        "loc": 290,
+        "functions": 1,
+        "status": "OK"
+      },
+      {
+        "name": "UI/TabProfessions.lua",
+        "loc": 158,
+        "functions": 1,
+        "status": "OK"
+      },
+      {
+        "name": "UI/TabDungeons.lua",
+        "loc": 310,
+        "functions": 6,
+        "status": "OK"
+      },
+      {
+        "name": "UI/TabCombat.lua",
+        "loc": 137,
+        "functions": 1,
+        "status": "OK"
       },
       {
         "name": "Commands.lua",
@@ -110,13 +182,12 @@
       }
     ],
     "errors_count": 0,
-    "warnings_count": 5,
+    "warnings_count": 4,
     "warnings": [
       "[SIZE] Core.lua has 2043 LOC (>1500 LOC modularization target, see #2)",
       "[SIZE] Collector.lua has 2421 LOC (>1500 LOC modularization target, see #2)",
       "[SIZE] Gear.lua has 2411 LOC (>1500 LOC modularization target, see #2)",
-      "[SIZE] Combat.lua has 2000 LOC (>1500 LOC modularization target, see #2)",
-      "[SIZE] UI.lua has 2833 LOC (>1500 LOC modularization target, see #2)"
+      "[SIZE] Combat.lua has 2000 LOC (>1500 LOC modularization target, see #2)"
     ],
     "errors": []
   },
@@ -125,7 +196,7 @@
       {
         "name": "Core XP scaling & decay (50k ops)",
         "ok": true,
-        "ms": 76.94,
+        "ms": 40.18,
         "budget_ms": 500,
         "mem_kb": 0.0,
         "budget_kb": 128
@@ -133,7 +204,7 @@
       {
         "name": "Core distance & travel formatting (50k ops)",
         "ok": true,
-        "ms": 98.68,
+        "ms": 51.33,
         "budget_ms": 800,
         "mem_kb": 0.0,
         "budget_kb": 128
@@ -141,7 +212,7 @@
       {
         "name": "HUD XP sync & rolling buckets (5k ops)",
         "ok": true,
-        "ms": 34.01,
+        "ms": 16.84,
         "budget_ms": 800,
         "mem_kb": 65.6,
         "budget_kb": 256
@@ -149,13 +220,13 @@
     ],
     "mcp": {
       "payload_kb": 174.9,
-      "parse_ms": 20.19,
+      "parse_ms": 10.86,
       "parse_budget_ms": 100.0,
       "peak_mem_mb": 1.53,
       "mem_budget_mb": 32.0,
       "parse_ok": true,
-      "tool_avg_ms": 19.95,
-      "tool_sweep_ms": 179.58,
+      "tool_avg_ms": 10.09,
+      "tool_sweep_ms": 90.83,
       "tool_budget_ms": 100.0,
       "tool_ok": true
     },
