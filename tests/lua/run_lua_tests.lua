@@ -341,6 +341,397 @@ test("WoW Forever Secrets: HUD & Gear helpers survive secret UnitClass/UnitRace"
     assertTrue(ns.Gear.summary ~= nil, "Gear.Scan completed cleanly under secret identity")
 end)
 
+test("Regression #7: Gear.OnAHResultsUpdate does not store Classic AH requiredLevel as itemLevel", function()
+    wow.install({ level = 30, classEN = "PALADIN" })
+    local ns = wow.loadAddon({ "Core.lua", "Collector.lua", "Gear.lua" })
+    ns.InitSavedVariables()
+
+    local requestedIDs = {}
+    _G.C_Item = {
+        RequestLoadItemDataByID = function(id)
+            requestedIDs[id] = true
+        end,
+    }
+    _G.GetItemInfoInstant = function(ref)
+        local id = tonumber(ref) or tonumber(tostring(ref):match("item:(%d+)"))
+        if id == 5001 or id == 5002 then
+            return id, "Armor", "Mail", "INVTYPE_CHEST", 132624, 4, 3
+        end
+        return nil
+    end
+    _G.GetItemInfo = function()
+        -- Simulerar ocachat föremål i Classic AH
+        return nil
+    end
+
+    local origGetItemMeta = ns.DB.GetItemMeta
+    ns.DB.GetItemMeta = function(id)
+        if id == 5002 then
+            return { ilvl = 31, reqLvl = 24, classID = 4, subClassID = 3 }
+        end
+        return nil
+    end
+
+    local listings = {
+        -- 1:name, 2:tex, 3:count, 4:qual, 5:canUse, 6:level(reqLvl), 7..9:bid, 10:buyoutPrice, 11..16:meta, 17:itemId
+        { "Uncached Mail Chest", nil, 1, 2, true, 25, nil, nil, nil, 5000, nil, nil, nil, nil, nil, nil, 5001 },
+        { "Questie Meta Chest", nil, 1, 2, true, 24, nil, nil, nil, 4000, nil, nil, nil, nil, nil, nil, 5002 },
+    }
+    _G.GetNumAuctionItems = function() return #listings, #listings end
+    _G.GetAuctionItemInfo = function(_, idx)
+        local r = listings[idx]
+        return r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], r[10], r[11], r[12], r[13], r[14], r[15], r[16], r[17]
+    end
+    _G.GetAuctionItemLink = function() return nil end
+
+    ns.Gear.ahScan = {
+        active = true,
+        awaiting = true,
+        index = 1,
+        mode = "CLASSIC",
+        queue = {
+            {
+                primarySlot = {
+                    key = "CHEST",
+                    label = "Bröst",
+                    hasItem = false,
+                    quality = 0,
+                    effectiveIlvl = 0,
+                    isArmor = true,
+                    primaryArmor = 3,
+                    equipLocs = { INVTYPE_CHEST = true },
+                },
+                slotKeys = { "CHEST" },
+            },
+        },
+        resultsSummary = {},
+    }
+
+    ns.Gear.OnAHResultsUpdate("AUCTION_ITEM_LIST_UPDATE")
+    ns.DB.GetItemMeta = origGetItemMeta
+
+    local cache = ns.charDB.ahScanCache and ns.charDB.ahScanCache.CHEST
+    assertTrue(cache ~= nil and type(cache.deals) == "table", "CHEST AH cache populated")
+
+    local byID = {}
+    for _, d in ipairs(cache.deals) do
+        byID[d.itemID] = d
+    end
+    assertTrue(byID[5001] ~= nil, "uncached item stored in deals")
+    assertEq(byID[5001].ilvl, 0, "requiredLevel (25) must never be stored as itemLevel")
+    assertEq(byID[5001].minLvl, 25, "requiredLevel stored in minLvl")
+    assertTrue(requestedIDs[5001] == true, "RequestLoadItemDataByID called for uncached item")
+
+    assertTrue(byID[5002] ~= nil, "QuestieDB fallback item stored in deals")
+    assertEq(byID[5002].ilvl, 31, "itemLevel populated from DB.GetItemMeta fallback")
+    assertEq(byID[5002].minLvl, 24, "minLvl preserved from Classic AH level")
+    assertTrue(not requestedIDs[5002], "RequestLoadItemDataByID skipped when DB.GetItemMeta provided ilvl")
+end)
+
+test("Regression #8 & #36: Combat strictly verifies player buff source and handles secret UnitIsUnit", function()
+    local st = wow.install({
+        inCombat = false,
+        inGroup = false,
+        classEN = "PALADIN",
+        unitBuffs = {
+            player = {
+                { name = "Blessing of Might", duration = 300, expirationTime = 350, sourceUnit = nil, spellId = 19740 },
+                { name = "Devotion Aura", duration = 0, expirationTime = 0, sourceUnit = nil, spellId = 465 },
+            },
+        },
+    })
+    local ns = wow.loadAddon({ "Core.lua", "Collector.lua", "Gear.lua", "Professions.lua", "Combat.lua" })
+    ns.InitSavedVariables()
+    ns.Combat.knownSpells = {
+        MIGHT = { name = "Blessing of Might", spellID = 19740 },
+        KINGS = { name = "Blessing of Kings", spellID = 20217 },
+        DEVOTION = { name = "Devotion Aura", spellID = 465 },
+    }
+
+    -- Solo med sourceUnit == nil (t.ex. buff från Paladin utanför gruppen) -> får aldrig antas vara egen
+    local rowsNil = ns.Combat.EvaluateGroupAndState()
+    assertEq(rowsNil[1].activeBlessingKey, nil, "nil sourceUnit blessing must not be treated as player's own")
+    assertEq(ns.Combat.selfState.hasAura, false, "nil sourceUnit aura must not be treated as player's own")
+
+    -- UnitIsUnit-alias som matchar 'player' -> räknas som egen buff
+    _G.UnitIsUnit = function(a, b)
+        return (a == "raid1" and b == "player") or (a == b)
+    end
+    st.unitBuffs.player = {
+        { name = "Blessing of Kings", duration = 300, expirationTime = 350, sourceUnit = "raid1", spellId = 20217 },
+        { name = "Devotion Aura", duration = 0, expirationTime = 0, sourceUnit = "raid1", spellId = 465 },
+    }
+    local rowsAlias = ns.Combat.EvaluateGroupAndState()
+    assertEq(rowsAlias[1].activeBlessingKey, "KINGS", "UnitIsUnit alias matching player counts as own blessing")
+    assertEq(ns.Combat.selfState.hasAura, true, "UnitIsUnit alias matching player counts as own aura")
+
+    -- #36: UnitIsUnit returnerar conditionally secret boolean -> får ej kasta fel och ej antas vara egen
+    _G.UnitIsUnit = function()
+        return wow.secretwrap(true)
+    end
+    st.unitBuffs.player = {
+        { name = "Blessing of Kings", duration = 300, expirationTime = 350, sourceUnit = "party1", spellId = 20217 },
+        { name = "Devotion Aura", duration = 0, expirationTime = 0, sourceUnit = "party1", spellId = 465 },
+    }
+    local rowsSecret = ns.Combat.EvaluateGroupAndState()
+    assertEq(rowsSecret[1].activeBlessingKey, nil, "secret UnitIsUnit return must not be treated as own blessing")
+    assertEq(ns.Combat.selfState.hasAura, false, "secret UnitIsUnit return must not be treated as own aura")
+end)
+
+test("Regression #9: UI.ShareActiveDungeonQuests queues pushes with C_Timer.After and aborts safely in combat", function()
+    local st = wow.install({ inGroup = true, groupMembers = 2, inCombat = false })
+    local ns = wow.loadAddon(ADDON_FILES)
+    ns.InitSavedVariables()
+
+    local selectedQuest = 999
+    local pushed = {}
+    local setSelCalls = {}
+
+    _G.C_QuestLog.IsPushableQuest = function(qid)
+        return qid == 101 or qid == 102 or qid == 103
+    end
+    _G.C_QuestLog.GetSelectedQuest = function()
+        return selectedQuest
+    end
+    _G.C_QuestLog.SetSelectedQuest = function(qid)
+        selectedQuest = qid
+        setSelCalls[#setSelCalls + 1] = qid
+    end
+    _G.QuestLogPushQuest = function()
+        pushed[#pushed + 1] = selectedQuest
+    end
+
+    ns.Collector.activeList = {
+        { questID = 101, title = "Deadmines 1", isDungeon = true },
+        { questID = 102, title = "Deadmines 2", isDungeon = true },
+        { questID = 200, title = "Non-Dungeon Quest", isDungeon = false },
+        { questID = 103, title = "Deadmines 3", isDungeon = true },
+    }
+
+    -- Starta delning: bara första questen (101) ska pushas synkront
+    ns.UI.ShareActiveDungeonQuests()
+    assertEq(#pushed, 1, "only first dungeon quest pushed synchronously")
+    assertEq(pushed[1], 101, "first quest pushed is 101")
+    assertEq(#st.timers, 1, "next push scheduled via C_Timer.After")
+
+    -- Re-entrancy-skydd: andra anropet medan delning pågår ska ignoreras
+    ns.UI.ShareActiveDungeonQuests()
+    assertEq(#pushed, 1, "re-entrant call must not push duplicate quest")
+    assertEq(#st.timers, 1, "re-entrant call must not schedule extra timer")
+
+    -- Kör köade callbacks tills alla 3 delats och ursprunglig markering återställts
+    local idx = 1
+    while idx <= #st.timers do
+        local cb = st.timers[idx].fn
+        idx = idx + 1
+        cb()
+    end
+    assertEq(#pushed, 3, "all 3 dungeon quests pushed via queue")
+    assertEq(pushed[2], 102, "second quest pushed is 102")
+    assertEq(pushed[3], 103, "third quest pushed is 103")
+    assertEq(selectedQuest, 999, "previous quest selection restored after finish")
+
+    -- Testa avbrott vid strid mitt i kön
+    pushed = {}
+    st.timers = {}
+    setSelCalls = {}
+    selectedQuest = 888
+    ns.Collector.activeList = {
+        { questID = 101, title = "Deadmines 1", isDungeon = true },
+        { questID = 102, title = "Deadmines 2", isDungeon = true },
+    }
+
+    ns.UI.ShareActiveDungeonQuests()
+    assertEq(#pushed, 1, "first quest pushed before combat")
+    st.inCombat = true
+    local callsBeforeAbort = #setSelCalls
+    st.timers[1].fn()
+    assertEq(#pushed, 1, "second quest not pushed after entering combat")
+    assertEq(#setSelCalls, callsBeforeAbort, "SetSelectedQuest not called during InCombatLockdown")
+
+    -- Efter strid ska aktiv-flaggan vara återställd så ny delning fungerar
+    st.inCombat = false
+    st.timers = {}
+    ns.UI.ShareActiveDungeonQuests()
+    assertEq(#pushed, 2, "sharing works again after combat abort cleared active guard")
+end)
+
+test("Regression #10: HUD FIFO queues handle rapid double quest turn-ins in both event orders", function()
+    -- Scenario A: Mob-kill + två snabba quest-inlämningar där PLAYER_XP_UPDATE anländer FÖRE QUEST_TURNED_IN
+    local stA = wow.install({ level = 25, xp = 1000, xpMax = 20000, now = 1700000000, hiTime = 100.0 })
+    local nsA = wow.loadAddon({ "Core.lua", "Collector.lua", "HUD.lua" })
+    nsA.InitSavedVariables()
+    nsA.HUD.OnEnteringWorld()
+
+    -- Riktig mob-kill (+300 XP) strax före inlämningarna
+    stA.hiTime = stA.hiTime + 0.1
+    stA.xp = 1300
+    nsA.HUD.OnXPChanged()
+
+    -- Två snabba quest-XP-hopp (+1200, +1500) innan QUEST_TURNED_IN hinner trigga
+    stA.hiTime = stA.hiTime + 0.1
+    stA.xp = 2500
+    nsA.HUD.OnXPChanged()
+    stA.hiTime = stA.hiTime + 0.05
+    stA.xp = 4000
+    nsA.HUD.OnXPChanged()
+
+    -- QUEST_TURNED_IN anländer (t.o.m. omvänd ordning: 1500 sen 1200 -> exakt-match skyddar mob-killen!)
+    stA.hiTime = stA.hiTime + 0.05
+    nsA.HUD.RecordQuestTurnInXP(1500)
+    stA.hiTime = stA.hiTime + 0.05
+    nsA.HUD.RecordQuestTurnInXP(1200)
+
+    local mA = nsA.HUD.GetCurrentMetrics()
+    assertEq(mA.totalXP, 3000, "Scenario A totalXP")
+    assertEq(mA.mobXP, 300, "Scenario A real mob kill XP preserved")
+    assertEq(mA.questXP, 2700, "Scenario A both quests reclassified to questXP")
+    assertEq(mA.mobKills, 1, "Scenario A real mob kill count preserved")
+    assertEq(mA.questsTurnedIn, 2, "Scenario A both quests counted")
+
+    -- Scenario B: Två snabba QUEST_TURNED_IN FÖRE PLAYER_XP_UPDATE
+    local stB = wow.install({ level = 25, xp = 1000, xpMax = 20000, now = 1700001000, hiTime = 200.0 })
+    local nsB = wow.loadAddon({ "Core.lua", "Collector.lua", "HUD.lua" })
+    nsB.InitSavedVariables()
+    nsB.HUD.OnEnteringWorld()
+
+    stB.hiTime = stB.hiTime + 0.1
+    nsB.HUD.RecordQuestTurnInXP(1000)
+    stB.hiTime = stB.hiTime + 0.05
+    nsB.HUD.RecordQuestTurnInXP(1400)
+
+    stB.hiTime = stB.hiTime + 0.05
+    stB.xp = 2000
+    nsB.HUD.OnXPChanged()
+    stB.hiTime = stB.hiTime + 0.05
+    stB.xp = 3400
+    nsB.HUD.OnXPChanged()
+
+    local mB = nsB.HUD.GetCurrentMetrics()
+    assertEq(mB.totalXP, 2400, "Scenario B totalXP")
+    assertEq(mB.questXP, 2400, "Scenario B both queued quest rewards attributed to questXP")
+    assertEq(mB.mobXP, 0, "Scenario B zero mobXP")
+    assertEq(mB.mobKills, 0, "Scenario B zero false mobKills")
+    assertEq(mB.questsTurnedIn, 2, "Scenario B both quests counted")
+end)
+
+test("Regression #11: Gear.EquipBagUpgrade verifies sync, async, BoE popup, and failed equip outcomes", function()
+    local st = wow.install({ level = 30, classEN = "PALADIN", inCombat = false, hiTime = 50.0 })
+    local ns = wow.loadAddon({ "Core.lua", "Collector.lua", "Gear.lua" })
+    ns.InitSavedVariables()
+
+    local oldLink = "|cff1eff00|Hitem:1111::::::::25:::::|h[Old Helm]|h|r"
+    local newLink = "|cff1eff00|Hitem:7777::::::::30:::::|h[Shiny Helm]|h|r"
+    local equipped = { [1] = oldLink }
+    local equipMode = "sync"
+    local boePopupOpen = false
+
+    _G.GetInventoryItemLink = function(_, slotID)
+        return equipped[slotID]
+    end
+    _G.GetItemInfoInstant = function(ref)
+        local id = tonumber(ref) or tonumber(tostring(ref):match("item:(%d+)"))
+        return id
+    end
+    _G.C_Container.GetContainerNumSlots = function(bag)
+        return (bag == 1) and 4 or 0
+    end
+    _G.C_Container.GetContainerItemLink = function(bag, slot)
+        if bag == 1 and slot == 2 then return newLink end
+        return nil
+    end
+    _G.C_Container.PickupContainerItem = function() end
+    _G.ClearCursor = function() end
+    _G.StaticPopup_Visible = function(key)
+        return boePopupOpen and key == "EQUIP_BIND" or nil
+    end
+    _G.EquipCursorItem = function(slotID)
+        if equipMode == "sync" then
+            equipped[slotID] = newLink
+        end
+    end
+
+    local function makeSlotRec()
+        return {
+            slotID = 1,
+            label = "Huvud",
+            bestBagUpgrade = {
+                canEquipNow = true,
+                bag = 1,
+                bagSlot = 2,
+                name = "Shiny Helm",
+                link = newLink,
+                itemID = 7777,
+                qualityColor = "1eff00",
+                ilvlGain = 6,
+            },
+        }
+    end
+
+    local function countMessages(needle)
+        local n = 0
+        for _, m in ipairs(st.messages) do
+            if type(m) == "string" and string.find(m, needle, 1, true) then
+                n = n + 1
+            end
+        end
+        return n
+    end
+
+    -- 1. Synkront equip -> bekräftar direkt
+    equipMode = "sync"
+    equipped[1] = oldLink
+    st.messages = {}
+    st.timers = {}
+    local okSync = ns.Gear.EquipBagUpgrade(makeSlotRec())
+    assertTrue(okSync, "sync equip returns true")
+    assertEq(ns.Gear._pendingEquip[1], nil, "sync equip clears pending entry")
+    assertEq(countMessages("Utrustade:"), 1, "sync equip prints confirmation once")
+
+    -- 2. Asynkront equip -> ingen falsk bekräftelse före PLAYER_EQUIPMENT_CHANGED
+    equipMode = "async"
+    equipped[1] = oldLink
+    st.messages = {}
+    st.timers = {}
+    local okAsync = ns.Gear.EquipBagUpgrade(makeSlotRec())
+    assertEq(okAsync, false, "async equip returns false until verified")
+    assertEq(countMessages("Utrustade:"), 0, "no premature confirmation before slot updates")
+    assertTrue(ns.Gear._pendingEquip[1] ~= nil, "pending equip tracked for slot 1")
+    equipped[1] = newLink
+    assertTrue(ns.Gear.OnEquipmentChanged(1), "OnEquipmentChanged confirms equipped item")
+    assertEq(countMessages("Utrustade:"), 1, "confirmation printed on PLAYER_EQUIPMENT_CHANGED")
+    -- Timer som löper ut senare får ej dubbel-skriva
+    assertEq(#st.timers, 1, "verify timer scheduled")
+    st.timers[1].fn()
+    assertEq(countMessages("Utrustade:"), 1, "verify timer is no-op after confirmation")
+    assertEq(countMessages("Kunde inte utrusta"), 0, "no false failure after confirmation")
+
+    -- 3. Bind-on-Equip-dialog öppen -> timern avbryter inte väntan, och accepterad dialog bekräftas
+    equipped[1] = oldLink
+    boePopupOpen = true
+    st.messages = {}
+    st.timers = {}
+    ns.Gear.EquipBagUpgrade(makeSlotRec())
+    st.timers[1].fn()
+    assertTrue(ns.Gear._pendingEquip[1] ~= nil, "pending equip preserved while BoE popup is visible")
+    assertEq(countMessages("Kunde inte utrusta"), 0, "no failure printed while BoE popup is open")
+    boePopupOpen = false
+    equipped[1] = newLink
+    assertTrue(ns.Gear.OnEquipmentChanged(1), "OnEquipmentChanged confirms after accepting BoE popup")
+    assertEq(countMessages("Utrustade:"), 1, "confirmation printed after accepting BoE popup")
+
+    -- 4. Misslyckat equip utan popup -> timern rensar och visar felmeddelande
+    equipped[1] = oldLink
+    boePopupOpen = false
+    st.messages = {}
+    st.timers = {}
+    ns.Gear.EquipBagUpgrade(makeSlotRec())
+    st.timers[1].fn()
+    assertEq(ns.Gear._pendingEquip[1], nil, "pending equip cleared after timeout without popup")
+    assertEq(countMessages("Utrustade:"), 0, "no false confirmation on failed equip")
+    assertEq(countMessages("Kunde inte utrusta"), 1, "failure message printed when equip did not happen")
+end)
+
 print(string.format("\nLua test summary: %d passed, %d failed", passed, failed))
 if failed > 0 then
     os.exit(1)

@@ -225,7 +225,7 @@ jobs:
       - name: Run Security, WoW Forever Policy & Combat Taint Analyzer
         if: always()
         run: |
-          BANDIT_STATUS="${{ steps.bandit.outcome == 'success' && 'pass' || 'fail' }}"
+          BANDIT_STATUS="${{ steps.bandit.outcome == 'success' && 'pass' || (steps.bandit.outcome == 'failure' && 'fail' || 'unknown') }}"
           python3 scripts/verify/check_security.py --metrics-out metrics/l3.json --bandit-status "$BANDIT_STATUS"
 
       - name: Upload L3 metrics

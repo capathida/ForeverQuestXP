@@ -323,6 +323,7 @@ local function ShareActiveDungeonQuests()
 
     ProcessNext()
 end
+UI.ShareActiveDungeonQuests = ShareActiveDungeonQuests
 
 local IsSecret = issecretvalue or function() return false end
 

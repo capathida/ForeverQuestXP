@@ -10,7 +10,8 @@ local BACKDROP_TEMPLATE = BackdropTemplateMixin and "BackdropTemplate" or nil
 
 -- Klienten (Midnight-API) kan returnera "secret"-värden för liv/mana/cooldowns/attackhastighet i strid.
 -- Dessa får inte användas i aritmetik/jämförelser av taintad kod -> returnera ett vanligt tal eller nil.
-local IsSecret = issecretvalue or function() return false end
+local issecretvalue = issecretvalue or function() return false end
+local IsSecret = issecretvalue
 
 local function SN(v)
     if v == nil then return nil end
@@ -409,7 +410,10 @@ local function IsPlayerBuffSource(bSource)
     end
     if bSource and UnitIsUnit then
         local ok, same = pcall(UnitIsUnit, bSource, "player")
-        if ok and same then
+        if not ok or issecretvalue(same) then
+            return false
+        end
+        if same then
             return true
         end
     end
