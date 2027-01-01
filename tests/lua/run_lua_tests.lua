@@ -778,6 +778,40 @@ test("Architecture #2 (Phase 1): Commands.lua and Events.lua bootstrap cleanly a
     onEvent(ns.Events.frame, "PLAYER_REGEN_ENABLED")
 end)
 
+test("Architecture #2 (Phase 2): UI/ Tab Registry registers all 9 tabs and renders cleanly with zero UISpecialFrames taint", function()
+    wow.install({ level = 30, classEN = "PALADIN", secretIdentity = true })
+    local ns = wow.loadAddon(ADDON_FILES)
+    ns.InitSavedVariables()
+
+    assertTrue(type(ns.UI.tabs) == "table", "UI.tabs registry exists")
+    for id = 1, 9 do
+        local tab = ns.UI.tabs[id]
+        assertTrue(type(tab) == "table", "Tab #" .. id .. " registered")
+        assertTrue(type(tab.label) == "string" and #tab.label > 0, "Tab #" .. id .. " has label")
+        assertTrue(type(tab.prepareRows) == "function", "Tab #" .. id .. " has prepareRows")
+        assertTrue(type(tab.updateControls) == "function", "Tab #" .. id .. " has updateControls")
+        assertTrue(type(tab.renderRow) == "function", "Tab #" .. id .. " has renderRow")
+        assertTrue(type(tab.getEmptyText) == "function", "Tab #" .. id .. " has getEmptyText")
+        assertTrue(type(tab.showTooltip) == "function", "Tab #" .. id .. " has showTooltip")
+        assertTrue(type(tab.onSortClick) == "function", "Tab #" .. id .. " has onSortClick")
+    end
+
+    local frame = ns.UI.BuildMainFrame()
+    assertTrue(frame ~= nil and #frame.tabs == 9, "Main frame built with 9 tab buttons")
+    for id = 1, 9 do
+        ns.UI.SelectTab(id)
+        assertEq(ns.UI.currentTab, id, "SelectTab switched to tab " .. id)
+    end
+
+    ns.UI.CreateMinimapButton()
+    assertTrue(ns.UI.minimapBtn ~= nil, "Minimap button created")
+    ns.UI.ShowExport("json")
+    assertTrue(ns.UI.exportFrame ~= nil, "Export modal created")
+    ns.UI.ShowShareDialog("Test Quest", "/way 50 50")
+    assertTrue(ns.UI.shareFrame ~= nil, "Share modal created")
+    assertEq(#_G.UISpecialFrames, 0, "Zero UISpecialFrames mutations (zero ESC taint)")
+end)
+
 print(string.format("\nLua test summary: %d passed, %d failed", passed, failed))
 if failed > 0 then
     os.exit(1)
