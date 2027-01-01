@@ -1,14 +1,14 @@
 {
-  "timestamp": "2027-01-01T13:48:40Z",
+  "timestamp": "2027-01-01T13:50:03Z",
   "repo": "capathida/ForeverQuestXP",
-  "sha": "8a29262ace31acdc383c7a516a71fe1d95c6a420",
-  "short_sha": "8a29262",
+  "sha": "0842cca30f2566ca35f1904524d1adc1ca035725",
+  "short_sha": "0842cca",
   "ref_name": "main",
   "event_name": "push",
-  "run_id": "53147167348",
-  "run_number": "55",
-  "commit_message": "refactor(data): extract static lookup tables into Data/ modules (#2) (#45)",
-  "version": "0.16.3",
+  "run_id": "53147226882",
+  "run_number": "56",
+  "commit_message": "chore(release): v0.16.4",
+  "version": "0.16.4",
   "passed_levels": 5,
   "total_levels": 5,
   "all_passed": true,
@@ -226,7 +226,7 @@
       {
         "name": "Core XP scaling & decay (50k ops)",
         "ok": true,
-        "ms": 60.17,
+        "ms": 77.99,
         "budget_ms": 500,
         "mem_kb": 0.0,
         "budget_kb": 128
@@ -234,7 +234,7 @@
       {
         "name": "Core distance & travel formatting (50k ops)",
         "ok": true,
-        "ms": 74.05,
+        "ms": 92.33,
         "budget_ms": 800,
         "mem_kb": 0.0,
         "budget_kb": 128
@@ -242,7 +242,7 @@
       {
         "name": "HUD XP sync & rolling buckets (5k ops)",
         "ok": true,
-        "ms": 28.65,
+        "ms": 35.29,
         "budget_ms": 800,
         "mem_kb": 65.6,
         "budget_kb": 256
@@ -250,13 +250,13 @@
     ],
     "mcp": {
       "payload_kb": 174.9,
-      "parse_ms": 16.56,
+      "parse_ms": 21.0,
       "parse_budget_ms": 100.0,
       "peak_mem_mb": 1.53,
       "mem_budget_mb": 32.0,
       "parse_ok": true,
-      "tool_avg_ms": 17.35,
-      "tool_sweep_ms": 156.15,
+      "tool_avg_ms": 21.23,
+      "tool_sweep_ms": 191.03,
       "tool_budget_ms": 100.0,
       "tool_ok": true
     },
