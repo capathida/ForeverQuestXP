@@ -1,14 +1,14 @@
 {
-  "timestamp": "2026-12-31T18:30:48Z",
+  "timestamp": "2027-01-01T11:47:58Z",
   "repo": "capathida/ForeverQuestXP",
-  "sha": "001c12bf279d5ba5a407b6435528fe7c72b3144f",
-  "short_sha": "001c12b",
+  "sha": "97cdb23daf27a7f04e0f0284921165f724bb574c",
+  "short_sha": "97cdb23",
   "ref_name": "main",
   "event_name": "push",
-  "run_id": "53017192738",
-  "run_number": "28",
-  "commit_message": "fix(gear): verify equip outcome before confirming in EquipBagUpgrade (#11) (#27)",
-  "version": "0.16.0",
+  "run_id": "53133990094",
+  "run_number": "32",
+  "commit_message": "ci(version): automatisk SemVer-versionshantering per PR & v0.16.1 (#38)",
+  "version": "0.16.1",
   "passed_levels": 5,
   "total_levels": 5,
   "all_passed": true,
@@ -29,13 +29,13 @@
   "l2": {
     "lua_passed": 18,
     "lua_failed": 0,
-    "python_passed": 7,
+    "python_passed": 17,
     "python_failed": 0,
-    "total_passed": 25,
+    "total_passed": 35,
     "total_failed": 0
   },
   "l3": {
-    "files_scanned": 29,
+    "files_scanned": 35,
     "errors_count": 0,
     "warnings_count": 0,
     "warnings": [],
@@ -108,7 +108,7 @@
       {
         "name": "Core XP scaling & decay (50k ops)",
         "ok": true,
-        "ms": 62.42,
+        "ms": 46.44,
         "budget_ms": 500,
         "mem_kb": 0.0,
         "budget_kb": 128
@@ -116,7 +116,7 @@
       {
         "name": "Core distance & travel formatting (50k ops)",
         "ok": true,
-        "ms": 88.7,
+        "ms": 66.75,
         "budget_ms": 800,
         "mem_kb": 0.0,
         "budget_kb": 128
@@ -124,7 +124,7 @@
       {
         "name": "HUD XP sync & rolling buckets (5k ops)",
         "ok": true,
-        "ms": 28.06,
+        "ms": 20.78,
         "budget_ms": 800,
         "mem_kb": 65.6,
         "budget_kb": 256
@@ -132,13 +132,13 @@
     ],
     "mcp": {
       "payload_kb": 174.9,
-      "parse_ms": 17.15,
+      "parse_ms": 12.63,
       "parse_budget_ms": 100.0,
       "peak_mem_mb": 1.53,
       "mem_budget_mb": 32.0,
       "parse_ok": true,
-      "tool_avg_ms": 17.36,
-      "tool_sweep_ms": 156.25,
+      "tool_avg_ms": 12.94,
+      "tool_sweep_ms": 116.49,
       "tool_budget_ms": 100.0,
       "tool_ok": true
     },
