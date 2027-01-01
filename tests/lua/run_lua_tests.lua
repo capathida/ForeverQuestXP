@@ -38,17 +38,17 @@ local function test(name, fn)
     end
 end
 
-local ADDON_FILES = {
-    "Core.lua",
-    "Collector.lua",
-    "Gear.lua",
-    "Professions.lua",
-    "Combat.lua",
-    "HUD.lua",
-    "UI.lua",
-}
+local ADDON_FILES = wow.parseToc("ForeverQuestXP.toc")
 
 print("=== ForeverQuestXP Lua 5.1 Unit & Regression Tests ===")
+
+test("TOC parser loads ordered addon Lua list from ForeverQuestXP.toc", function()
+    assertTrue(#ADDON_FILES >= 7, "expected at least 7 Lua files in TOC")
+    for _, rel in ipairs(ADDON_FILES) do
+        assertTrue(rel:find("\\", 1, true) == nil, "TOC path normalized to forward slashes: " .. rel)
+        assertTrue(rel:lower():match("%.lua$") ~= nil, "TOC entry is .lua: " .. rel)
+    end
+end)
 
 test("All TOC Lua modules compile and load cleanly with mocked WoW API", function()
     wow.install()
@@ -68,7 +68,7 @@ end)
 
 test("Core: InitSavedVariables populates globalDB and charDB defaults safely", function()
     wow.install()
-    local ns = wow.loadAddon({ "Core.lua" })
+    local ns = wow.loadAddon(ADDON_FILES)
     ns.InitSavedVariables()
     assertTrue(type(ns.globalDB) == "table", "globalDB initialized")
     assertTrue(type(ns.globalDB.questCache) == "table", "questCache table")
@@ -80,7 +80,7 @@ end)
 
 test("Core: FormatNumber formats Swedish thousand separators", function()
     wow.install()
-    local ns = wow.loadAddon({ "Core.lua" })
+    local ns = wow.loadAddon(ADDON_FILES)
     assertEq(ns.FormatNumber(0), "0", "zero")
     assertEq(ns.FormatNumber(999), "999", "under 1000")
     assertEq(ns.FormatNumber(1250), "1 250", "thousands")
@@ -91,7 +91,7 @@ end)
 
 test("Core: GetXPDiffFactor follows Classic gray-quest decay curve", function()
     wow.install()
-    local ns = wow.loadAddon({ "Core.lua" })
+    local ns = wow.loadAddon(ADDON_FILES)
     assertNear(ns.GetXPDiffFactor(20, 20), 1.0, 1e-6, "same level")
     assertNear(ns.GetXPDiffFactor(20, 25), 1.0, 1e-6, "diff +5 still 100%")
     assertNear(ns.GetXPDiffFactor(20, 26), 0.8, 1e-6, "diff +6 is 80%")
@@ -103,7 +103,7 @@ end)
 
 test("Core: GetXPDecayOnNextLevel detects decay cliff accurately", function()
     wow.install()
-    local ns = wow.loadAddon({ "Core.lua" })
+    local ns = wow.loadAddon(ADDON_FILES)
 
     -- At playerLevel 25, questLevel 20 is diff=5 (100%); at level 26 it becomes diff=6 (80%)
     local willDecay, nextXP, xpLoss, curPct, nextPct = ns.GetXPDecayOnNextLevel(20, 25, 2000)
@@ -121,7 +121,7 @@ end)
 
 test("Core: ScaleQuestXP and EstimateQuestXP behave deterministically", function()
     wow.install()
-    local ns = wow.loadAddon({ "Core.lua" })
+    local ns = wow.loadAddon(ADDON_FILES)
     assertEq(ns.ScaleQuestXP(1000, 20, 26), 800, "scaled 80%")
     assertEq(ns.ScaleQuestXP(0, 20, 20), 0, "zero xp")
     assertEq(ns.EstimateQuestXP(20, 20), 1550, "lv20 base xp")
@@ -131,7 +131,7 @@ end)
 
 test("Core: GetDifficultyColor returns expected RGB tiers", function()
     wow.install()
-    local ns = wow.loadAddon({ "Core.lua" })
+    local ns = wow.loadAddon(ADDON_FILES)
     local r, g, b = ns.GetDifficultyColor(30, 25) -- diff +5 -> red
     assertNear(r, 1.0, 1e-6, "red r")
     assertNear(g, 0.25, 1e-6, "red g")
@@ -145,7 +145,7 @@ end)
 
 test("Core: Travel speed, distance, and formatting helpers", function()
     wow.install()
-    local ns = wow.loadAddon({ "Core.lua" })
+    local ns = wow.loadAddon(ADDON_FILES)
     assertTrue(ns.API.GetTravelSpeedYdsPerSec(20) < ns.API.GetTravelSpeedYdsPerSec(40), "mount speed at 40")
     assertTrue(ns.API.GetTravelSpeedYdsPerSec(40) < ns.API.GetTravelSpeedYdsPerSec(60), "epic mount speed at 60")
 
@@ -160,7 +160,7 @@ end)
 
 test("Core: CacheQuestInfo & GetBestQuestName roundtrip", function()
     wow.install()
-    local ns = wow.loadAddon({ "Core.lua" })
+    local ns = wow.loadAddon(ADDON_FILES)
     ns.InitSavedVariables()
     ns.CacheQuestInfo(1234, "Test Quest Alpha", 22, "Duskwood", 1850, "test", 1431, 0.42, 0.61)
     assertEq(ns.GetBestQuestName(1234), "Test Quest Alpha", "cached quest title retrieved")
@@ -169,7 +169,7 @@ end)
 
 test("Gear: FormatMoney formats gold, silver, and copper tiers", function()
     wow.install()
-    local ns = wow.loadAddon({ "Core.lua", "Collector.lua", "Gear.lua" })
+    local ns = wow.loadAddon(ADDON_FILES)
     assertEq(ns.Gear.FormatMoney(123456), "12g 34s", "gold+silver format")
     assertEq(ns.Gear.FormatMoney(3456), "34s", "silver-only format")
     assertEq(ns.Gear.FormatMoney(56), "56c", "copper-only format")
@@ -178,7 +178,7 @@ end)
 
 test("HUD: XP tracking records mob kills, quest turn-ins, reset, and undo", function()
     local st = wow.install({ level = 25, xp = 1000, xpMax = 20000, now = 1700000000, hiTime = 100.0 })
-    local ns = wow.loadAddon({ "Core.lua", "Collector.lua", "HUD.lua" })
+    local ns = wow.loadAddon(ADDON_FILES)
     ns.InitSavedVariables()
 
     ns.HUD.OnEnteringWorld()
@@ -217,7 +217,7 @@ end)
 
 test("HUD: Level-up rollover computes gained XP without negative drop", function()
     local st = wow.install({ level = 25, xp = 19500, xpMax = 20000, now = 1700000000, hiTime = 100.0 })
-    local ns = wow.loadAddon({ "Core.lua", "Collector.lua", "HUD.lua" })
+    local ns = wow.loadAddon(ADDON_FILES)
     ns.InitSavedVariables()
     ns.HUD.OnEnteringWorld()
 
@@ -235,7 +235,7 @@ end)
 
 test("Combat: SyncSecureButtons defers safely during InCombatLockdown", function()
     local st = wow.install({ inCombat = false, classEN = "PALADIN" })
-    local ns = wow.loadAddon({ "Core.lua", "Collector.lua", "Gear.lua", "Professions.lua", "Combat.lua" })
+    local ns = wow.loadAddon(ADDON_FILES)
     ns.InitSavedVariables()
     ns.Combat.BuildFrame()
     assertTrue(ns.Combat.frame ~= nil and ns.Combat.frame.unitBtns ~= nil, "Combat frame & unitBtns built")
@@ -306,7 +306,7 @@ end)
 
 test("WoW Forever Secrets: Combat event callbacks survive secret unit/powerType/mana payloads", function()
     local st = wow.install({ inCombat = true, secretRestrictions = true, classEN = "PALADIN" })
-    local ns = wow.loadAddon({ "Core.lua", "Collector.lua", "Gear.lua", "Professions.lua", "Combat.lua" })
+    local ns = wow.loadAddon(ADDON_FILES)
     ns.InitSavedVariables()
     ns.Combat.OnSpellCastSucceeded(wow.secretwrap("player"), nil, 19750)
     ns.Combat.OnUnitPowerUpdate(wow.secretwrap("player"), wow.secretwrap("MANA"))
@@ -316,7 +316,7 @@ end)
 
 test("WoW Forever Secrets: Gear.HandleLootMessage ignores secret CHAT_MSG_LOOT payloads safely", function()
     wow.install({ inCombat = true, secretRestrictions = true })
-    local ns = wow.loadAddon({ "Core.lua", "Collector.lua", "Gear.lua" })
+    local ns = wow.loadAddon(ADDON_FILES)
     ns.InitSavedVariables()
     ns.Gear.HandleLootMessage(wow.secretwrap("You receive loot: |cff1eff00|Hitem:1234|h[Test Sword]|h|r."))
     assertTrue(true, "HandleLootMessage ignored secret chat string without throwing")
@@ -324,7 +324,7 @@ end)
 
 test("WoW Forever Secrets: Collector.WriteMCPSnapshot & VerifyNpcDialog survive secret identity/GUID", function()
     wow.install({ inCombat = true, secretRestrictions = true, secretIdentity = true })
-    local ns = wow.loadAddon({ "Core.lua", "Collector.lua", "HUD.lua" })
+    local ns = wow.loadAddon(ADDON_FILES)
     ns.InitSavedVariables()
     ns.Collector.WriteMCPSnapshot()
     assertTrue(type(ns.charDB.mcpSnapshotJSON) == "string" and #ns.charDB.mcpSnapshotJSON > 10, "MCP snapshot JSON written safely under secret restrictions")
@@ -334,7 +334,7 @@ end)
 
 test("WoW Forever Secrets: HUD & Gear helpers survive secret UnitClass/UnitRace", function()
     wow.install({ inCombat = true, secretRestrictions = true, secretIdentity = true })
-    local ns = wow.loadAddon({ "Core.lua", "Collector.lua", "Gear.lua", "HUD.lua" })
+    local ns = wow.loadAddon(ADDON_FILES)
     ns.InitSavedVariables()
     ns.HUD.Update()
     ns.Gear.Scan()
@@ -343,7 +343,7 @@ end)
 
 test("Regression #7: Gear.OnAHResultsUpdate does not store Classic AH requiredLevel as itemLevel", function()
     wow.install({ level = 30, classEN = "PALADIN" })
-    local ns = wow.loadAddon({ "Core.lua", "Collector.lua", "Gear.lua" })
+    local ns = wow.loadAddon(ADDON_FILES)
     ns.InitSavedVariables()
 
     local requestedIDs = {}
@@ -440,7 +440,7 @@ test("Regression #8 & #36: Combat strictly verifies player buff source and handl
             },
         },
     })
-    local ns = wow.loadAddon({ "Core.lua", "Collector.lua", "Gear.lua", "Professions.lua", "Combat.lua" })
+    local ns = wow.loadAddon(ADDON_FILES)
     ns.InitSavedVariables()
     ns.Combat.knownSpells = {
         MIGHT = { name = "Blessing of Might", spellID = 19740 },
@@ -559,7 +559,7 @@ end)
 test("Regression #10: HUD FIFO queues handle rapid double quest turn-ins in both event orders", function()
     -- Scenario A: Mob-kill + två snabba quest-inlämningar där PLAYER_XP_UPDATE anländer FÖRE QUEST_TURNED_IN
     local stA = wow.install({ level = 25, xp = 1000, xpMax = 20000, now = 1700000000, hiTime = 100.0 })
-    local nsA = wow.loadAddon({ "Core.lua", "Collector.lua", "HUD.lua" })
+    local nsA = wow.loadAddon(ADDON_FILES)
     nsA.InitSavedVariables()
     nsA.HUD.OnEnteringWorld()
 
@@ -591,7 +591,7 @@ test("Regression #10: HUD FIFO queues handle rapid double quest turn-ins in both
 
     -- Scenario B: Två snabba QUEST_TURNED_IN FÖRE PLAYER_XP_UPDATE
     local stB = wow.install({ level = 25, xp = 1000, xpMax = 20000, now = 1700001000, hiTime = 200.0 })
-    local nsB = wow.loadAddon({ "Core.lua", "Collector.lua", "HUD.lua" })
+    local nsB = wow.loadAddon(ADDON_FILES)
     nsB.InitSavedVariables()
     nsB.HUD.OnEnteringWorld()
 
@@ -617,7 +617,7 @@ end)
 
 test("Regression #11: Gear.EquipBagUpgrade verifies sync, async, BoE popup, and failed equip outcomes", function()
     local st = wow.install({ level = 30, classEN = "PALADIN", inCombat = false, hiTime = 50.0 })
-    local ns = wow.loadAddon({ "Core.lua", "Collector.lua", "Gear.lua" })
+    local ns = wow.loadAddon(ADDON_FILES)
     ns.InitSavedVariables()
 
     local oldLink = "|cff1eff00|Hitem:1111::::::::25:::::|h[Old Helm]|h|r"

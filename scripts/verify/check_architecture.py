@@ -22,10 +22,12 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-TOC_FILE = REPO_ROOT / "ForeverQuestXP.toc"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import toc_utils  # noqa: E402
+
+REPO_ROOT = toc_utils.REPO_ROOT
+TOC_FILE = toc_utils.TOC_FILE
 DEPLOY_FILE = REPO_ROOT / "deploy.ps1"
-CORE_FILE = REPO_ROOT / "Core.lua"
 MCP_FILE = REPO_ROOT / "mcp_server" / "foreverquestxp_mcp.py"
 README_FILE = REPO_ROOT / "README.md"
 FEATURES_FILE = REPO_ROOT / "docs" / "FEATURES.md"
@@ -36,19 +38,7 @@ MAX_LOC_CEILING = 4000
 
 
 def _parse_toc() -> tuple[Dict[str, str], List[str]]:
-    meta: Dict[str, str] = {}
-    files: List[str] = []
-    for raw in TOC_FILE.read_text(encoding="utf-8").splitlines():
-        line = raw.strip()
-        if not line:
-            continue
-        if line.startswith("##"):
-            m = re.match(r"^##\s*([^:]+?)\s*:\s*(.*)$", line)
-            if m:
-                meta[m.group(1).strip()] = m.group(2).strip()
-        elif not line.startswith("#"):
-            files.append(line.replace("\\", "/"))
-    return meta, files
+    return toc_utils.parse_toc(TOC_FILE)
 
 
 def check_toc_and_namespaces(
@@ -87,17 +77,37 @@ def check_toc_and_namespaces(
         if not target.exists():
             errors.append(f"[TOC] Listed file does not exist: {rel}")
 
-    # Load order invariants
-    if toc_files[0] != "Core.lua":
-        errors.append(f"[TOC-ORDER] First loaded file must be Core.lua (found {toc_files[0]})")
-    if toc_files[-1] != "UI.lua":
-        warnings.append(f"[TOC-ORDER] Expected UI.lua to load last (found {toc_files[-1]})")
+    # Load order invariants (supports both legacy flat layout and #2 domain modularization)
+    if toc_files[0] not in {"Core.lua", "Core/Init.lua"}:
+        errors.append(
+            f"[TOC-ORDER] First loaded file must be Core.lua or Core/Init.lua (found {toc_files[0]})"
+        )
+    if toc_files[-1] not in {"UI.lua", "Events.lua"}:
+        warnings.append(
+            f"[TOC-ORDER] Expected UI.lua or Events.lua to load last (found {toc_files[-1]})"
+        )
 
-    # Ensure every root .lua file is included in .toc
-    root_luas = sorted(p.name for p in REPO_ROOT.glob("*.lua"))
-    for lua_name in root_luas:
-        if lua_name not in seen:
-            errors.append(f"[TOC] Orphan addon Lua file not listed in ForeverQuestXP.toc: {lua_name}")
+    # Verify domain layer ordering when modularized directories are present
+    data_indices = [idx for idx, rel in enumerate(toc_files) if rel.startswith("Data/")]
+    module_indices = [idx for idx, rel in enumerate(toc_files) if rel.startswith("Modules/")]
+    ui_indices = [idx for idx, rel in enumerate(toc_files) if rel.startswith("UI/")]
+    if data_indices and module_indices and max(data_indices) > min(module_indices):
+        errors.append("[TOC-ORDER] All Data/*.lua files must load before Modules/*.lua")
+    if data_indices and ui_indices and max(data_indices) > min(ui_indices):
+        errors.append("[TOC-ORDER] All Data/*.lua files must load before UI/*.lua")
+    if "UI/Frame.lua" in seen:
+        frame_idx = toc_files.index("UI/Frame.lua")
+        if "UI/Widgets.lua" in seen and toc_files.index("UI/Widgets.lua") > frame_idx:
+            errors.append("[TOC-ORDER] UI/Widgets.lua must load before UI/Frame.lua")
+        for idx, rel in enumerate(toc_files):
+            if rel.startswith("UI/Tab") and idx < frame_idx:
+                errors.append(f"[TOC-ORDER] {rel} must load after UI/Frame.lua")
+
+    # Ensure every addon .lua file (root + Core/, Data/, Modules/, UI/) is included in .toc
+    for lua_path in toc_utils.iter_addon_lua_paths(REPO_ROOT):
+        rel_posix = lua_path.relative_to(REPO_ROOT).as_posix()
+        if rel_posix not in seen:
+            errors.append(f"[TOC] Orphan addon Lua file not listed in ForeverQuestXP.toc: {rel_posix}")
 
     # Namespace & module size checks for each TOC Lua file
     ns_pattern = re.compile(r"^\s*local\s+[A-Za-z0-9_]+\s*,\s*ns\s*=\s*\.\.\.")
@@ -118,7 +128,7 @@ def check_toc_and_namespaces(
             status_tag = "WARN"
             warnings.append(f"[SIZE] {rel} has {loc} LOC (>{WARN_LOC_THRESHOLD} LOC modularization target, see #2)")
         modules.append({"name": rel, "loc": loc, "functions": fn_count, "status": status_tag})
-        print(f"         - {rel:<18} {loc:5d} LOC | {fn_count:3d} functions [{status_tag}]")
+        print(f"         - {rel:<28} {loc:5d} LOC | {fn_count:3d} functions [{status_tag}]")
 
         header_lines = [ln for ln in lines[:10] if ln.strip() and not ln.strip().startswith("--")]
         if not header_lines or not ns_pattern.match(header_lines[0]):
@@ -134,17 +144,28 @@ def check_deploy_sync(toc_files: List[str], errors: List[str], warnings: List[st
 
     src = DEPLOY_FILE.read_text(encoding="utf-8")
     quoted = set(re.findall(r'"([^"]+)"', src))
+
+    if "README.md" in quoted:
+        warnings.append("[DEPLOY] deploy.ps1 still copies README.md to WoW AddOns folder (tracked in #20)")
+
+    # Preferred mode: deploy.ps1 dynamically parses ForeverQuestXP.toc and preserves subdirectories
+    is_toc_driven = "ForeverQuestXP.toc" in quoted and "Get-Content" in src
+    if is_toc_driven:
+        if "Split-Path" not in src or "New-Item" not in src:
+            errors.append("[DEPLOY] TOC-driven deploy.ps1 must create target subdirectories (Split-Path + New-Item)")
+        else:
+            print("  [INFO] deploy.ps1 verified as dynamically TOC-driven with subdirectory support")
+        return
+
+    # Legacy fallback: verify explicit static file list covers all TOC files
     required = ["ForeverQuestXP.toc"] + toc_files
     for item in required:
         if item not in quoted and item.replace("/", "\\") not in quoted:
             errors.append(f"[DEPLOY] '{item}' is in ForeverQuestXP.toc but missing from deploy.ps1")
 
-    if "README.md" in quoted:
-        warnings.append("[DEPLOY] deploy.ps1 still copies README.md to WoW AddOns folder (tracked in #20)")
 
-
-def _extract_version(path: Path, pattern: str) -> Optional[str]:
-    if not path.exists():
+def _extract_version(path: Optional[Path], pattern: str) -> Optional[str]:
+    if path is None or not path.exists():
         return None
     m = re.search(pattern, path.read_text(encoding="utf-8"))
     return m.group(1) if m else None
@@ -152,13 +173,15 @@ def _extract_version(path: Path, pattern: str) -> Optional[str]:
 
 def check_version_consistency(meta: Dict[str, str], errors: List[str], warnings: List[str]) -> Optional[str]:
     toc_ver = meta.get("Version")
-    core_ver = _extract_version(CORE_FILE, r'ns\.VERSION\s*=\s*"([^"]+)"')
+    core_file = toc_utils.find_core_version_file(REPO_ROOT)
+    core_label = core_file.relative_to(REPO_ROOT).as_posix() if core_file else "Core.lua"
+    core_ver = _extract_version(core_file, r'ns\.VERSION\s*=\s*"([^"]+)"')
     mcp_ver = _extract_version(MCP_FILE, r'SERVER_VERSION\s*=\s*"([^"]+)"')
     readme_ver = _extract_version(README_FILE, r"Version-v([0-9]+\.[0-9]+\.[0-9]+)")
     features_ver = _extract_version(FEATURES_FILE, r"Funktioner i ForeverQuestXP \(v([0-9]+\.[0-9]+\.[0-9]+)\)")
 
-    versions = {
-        "Core.lua": core_ver,
+    versions: Dict[str, Optional[str]] = {
+        core_label: core_ver,
         "mcp_server/foreverquestxp_mcp.py": mcp_ver,
         "README.md": readme_ver,
         "docs/FEATURES.md": features_ver,

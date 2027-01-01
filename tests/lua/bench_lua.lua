@@ -5,14 +5,7 @@ package.path = "tests/lua/?.lua;" .. package.path
 local wow = require("wow_mock")
 
 local st = wow.install({ level = 25, xp = 1000, xpMax = 20000, now = 1700000000, hiTime = 100.0 })
-local ns = wow.loadAddon({
-    "Core.lua",
-    "Collector.lua",
-    "Gear.lua",
-    "Professions.lua",
-    "Combat.lua",
-    "HUD.lua",
-})
+local ns = wow.loadAddonFromToc("ForeverQuestXP.toc")
 ns.InitSavedVariables()
 ns.HUD.OnEnteringWorld()
 

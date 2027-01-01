@@ -241,18 +241,28 @@ def run_mcp_benchmarks(errors: List[str]) -> Dict[str, Any]:
 
 def run_static_wow_perf_audit(errors: List[str], warnings: List[str]) -> None:
     print("\n=== Static WoW Performance Anti-Pattern Audit ===")
-    ui_path = REPO_ROOT / "UI.lua"
-    if ui_path.exists():
-        ui_src = ui_path.read_text(encoding="utf-8")
-        # Verify hot events use debounce/throttle scheduler
-        has_throttle = "C_Timer" in ui_src and ("Schedule" in ui_src or "After(" in ui_src)
-        if not has_throttle:
-            errors.append("[WOW-PERF] UI.lua lacks C_Timer debounce/throttle helpers for high-frequency events")
-        else:
-            print("  [PASS] UI.lua uses C_Timer-based event scheduling/debouncing")
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import toc_utils
 
-    # Check all Lua files for OnUpdate handlers and verify they throttle elapsed time
-    for path in sorted(REPO_ROOT.glob("*.lua")):
+    event_candidates = [REPO_ROOT / "Events.lua", REPO_ROOT / "UI.lua"]
+    event_path = next((p for p in event_candidates if p.exists()), None)
+    if event_path is not None:
+        event_rel = event_path.relative_to(REPO_ROOT).as_posix()
+        event_src = event_path.read_text(encoding="utf-8")
+        # Verify hot events use debounce/throttle scheduler
+        has_throttle = "C_Timer" in event_src and ("Schedule" in event_src or "After(" in event_src)
+        if not has_throttle:
+            errors.append(f"[WOW-PERF] {event_rel} lacks C_Timer debounce/throttle helpers for high-frequency events")
+        else:
+            print(f"  [PASS] {event_rel} uses C_Timer-based event scheduling/debouncing")
+
+    # Check all TOC-listed addon Lua files for OnUpdate handlers and verify they throttle elapsed time
+    toc_rel = toc_utils.get_toc_lua_files()
+    lua_paths = [REPO_ROOT / rel for rel in toc_rel if (REPO_ROOT / rel).exists()] or toc_utils.iter_addon_lua_paths(
+        REPO_ROOT
+    )
+    for path in lua_paths:
+        rel = path.relative_to(REPO_ROOT).as_posix()
         lines = path.read_text(encoding="utf-8").splitlines()
         for idx, line in enumerate(lines, start=1):
             if '"OnUpdate"' in line or "'OnUpdate'" in line:
@@ -261,13 +271,14 @@ def run_static_wow_perf_audit(errors: List[str], warnings: List[str]) -> None:
                     continue
                 window = "\n".join(lines[idx - 1 : min(len(lines), idx + 15)])
                 if "elapsed" not in window and "GetTime" not in window and "OnDragStop" not in window:
-                    warnings.append(f"[WOW-PERF] Potential unthrottled OnUpdate in {path.name}:{idx}")
+                    warnings.append(f"[WOW-PERF] Potential unthrottled OnUpdate in {rel}:{idx}")
                 else:
-                    print(f"  [PASS] Scoped/throttled OnUpdate handler verified in {path.name}:{idx}")
+                    print(f"  [PASS] Scoped/throttled OnUpdate handler verified in {rel}:{idx}")
 
     # Track known perf optimization issues (#12, #13, #16) as informational advisories
-    collector_path = REPO_ROOT / "Collector.lua"
-    if collector_path.exists():
+    collector_candidates = [REPO_ROOT / "Modules" / "Quests" / "Collector.lua", REPO_ROOT / "Collector.lua"]
+    collector_path = next((p for p in collector_candidates if p.exists()), None)
+    if collector_path is not None:
         col_src = collector_path.read_text(encoding="utf-8")
         if re.search(r"function\s+Collector\.RefreshAll\(\)[\s\S]{0,1200}WriteMCPSnapshot", col_src):
             warnings.append("[WOW-PERF-ADVISORY] Collector.RefreshAll() calls WriteMCPSnapshot() synchronously (tracked in #12)")

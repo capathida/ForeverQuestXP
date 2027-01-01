@@ -47,8 +47,9 @@ jobs:
       - name: Lua 5.1 syntax check (luac5.1 -p)
         id: luac
         run: |
+          mapfile -t LUA_FILES < <(python3 scripts/verify/toc_utils.py --list-lua)
           COUNT=0
-          for f in *.lua; do
+          for f in "${LUA_FILES[@]}"; do
             luac5.1 -p "$f"
             echo "  [OK] $f"
             COUNT=$((COUNT + 1))
@@ -57,19 +58,22 @@ jobs:
 
       - name: Luacheck critical gate (globals, syntax, unreachable code)
         id: luacheck_critical
-        run: luacheck *.lua --no-color --codes --ignore 2 3 581
+        run: |
+          mapfile -t LUA_FILES < <(python3 scripts/verify/toc_utils.py --list-lua)
+          luacheck "${LUA_FILES[@]}" --no-color --codes --ignore 2 3 581
 
       - name: Luacheck hygiene audit (advisory unused vars)
         id: hygiene
         run: |
           set +e
-          OUTPUT=$(luacheck *.lua --no-color --codes --only 2 3 581 --formatter plain)
+          mapfile -t LUA_FILES < <(python3 scripts/verify/toc_utils.py --list-lua)
+          OUTPUT=$(luacheck "${LUA_FILES[@]}" --no-color --codes --only 2 3 581 --formatter plain)
           COUNT=$(printf "%s\n" "$OUTPUT" | grep -c "(W" || true)
           echo "Advisory Luacheck hygiene warnings: $COUNT"
           echo "hygiene_warnings=$COUNT" >> "$GITHUB_OUTPUT"
           {
             echo "### L1: Statisk kodanalys"
-            echo "- \`luac5.1 -p\`: Pass"
+            echo "- \`luac5.1 -p\`: Pass (${#LUA_FILES[@]} TOC-filer)"
             echo "- \`luacheck\` (kritiska regler & WoW-globaler): Pass"
             echo "- \`luacheck\` kodhygien-varningar (ej blockerande): **$COUNT**"
           } >> "$GITHUB_STEP_SUMMARY"
