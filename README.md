@@ -4,7 +4,7 @@
 
 ### Din in-game leveling-coach och allt-i-ett-assistent för World of Warcraft: Forever
 
-[![Version](https://img.shields.io/badge/Version-v0.16.0-4cc9f0?style=for-the-badge)](ForeverQuestXP.toc)
+[![Version](https://img.shields.io/badge/Version-v0.16.1-4cc9f0?style=for-the-badge)](ForeverQuestXP.toc)
 [![WoW Forever](https://img.shields.io/badge/WoW%20Forever-16001-f4a261?style=for-the-badge)](ForeverQuestXP.toc)
 [![QuestieDB](https://img.shields.io/badge/QuestieDB-Optional-2a9d8f?style=for-the-badge)](docs/FEATURES.md)
 [![MCP-Server](https://img.shields.io/badge/MCP--Server-Inkluderad-9b5de5?style=for-the-badge)](docs/MCP_SETUP.md)
@@ -92,6 +92,7 @@ Slipp Alt-Tab, spretiga quest-rutter och missade uppgraderingar. ForeverQuestXP 
 - ⌨️ **[Komplett kommandoreferens (`docs/COMMANDS.md`)](docs/COMMANDS.md)** – Alla `/fqxp`-kommandon, alias och mus-/tangentbordsgenvägar.
 - 🤖 **[MCP-server & AI-integration (`docs/MCP_SETUP.md`)](docs/MCP_SETUP.md)** – Koppla din WoW Forever-karaktär till AI-verktyg via `mcp_server/foreverquestxp_mcp.py`.
 - 🛡️ **[Verifiering & WoW Forever-testning (`docs/VERIFICATION.md`)](docs/VERIFICATION.md)** – 5-stegs CI-verifiering (`wow-secret-lint`, Secret Value-tester, Taint-analys) samt in-game checklista med Blizzards restriktions-CVars.
+- 🏷️ **[Automatisk versionshantering (`docs/VERSIONING.md`)](docs/VERSIONING.md) & [`CHANGELOG.md`](CHANGELOG.md)** – SemVer (`major`/`minor`/`patch`) per PR via Conventional Commits och `bump:*`-labels med automatisk Release-PR, taggning och GitHub Releases.
 
 <details>
 <summary><b>Snabbkommandon i spelet (klicka för att fälla ut)</b></summary>

@@ -406,7 +406,7 @@ jobs:
 
   publish-dashboard:
     name: "Publish CI Dashboard & Badges (main)"
-    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.pr_number == ''))
     needs:
       - level1-static-analysis
       - level2-tests

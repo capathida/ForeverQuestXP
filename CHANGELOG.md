@@ -1,0 +1,29 @@
+# Changelog
+
+Alla nämnvärda ändringar i **ForeverQuestXP** dokumenteras i den här filen.
+
+Formatet bygger på [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) och projektet följer [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.16.1] - 2027-01-01
+
+### Fixat
+- **gear:** Lagrar inte längre Classic AH `requiredLevel` som `itemLevel` ([`#23`](https://github.com/capathida/ForeverQuestXP/pull/23))
+- **combat:** Strikt kontroll av spelarkälla för Blessings och auror ([`#24`](https://github.com/capathida/ForeverQuestXP/pull/24))
+- **ui:** Köar dungeon-questdelning med `C_Timer.After` istället för synkron loop ([`#25`](https://github.com/capathida/ForeverQuestXP/pull/25))
+- **hud:** Använder FIFO-köer i `RecordQuestTurnInXP` och `SyncXP` mot race conditions ([`#26`](https://github.com/capathida/ForeverQuestXP/pull/26))
+- **gear:** Verifierar faktiskt equip-utfall i `EquipBagUpgrade` innan bekräftelse ([`#27`](https://github.com/capathida/ForeverQuestXP/pull/27))
+
+### Infrastruktur & Automatisering
+- **ci:** Infört 5-stegs verifieringspipeline, WoW Forever 16001 Secret Values-kontroller, sticky PR-rapporter, live CI-dashboard (`gh-pages`) samt CodeQL + Ruff Bandit SARIF ([`#29`](https://github.com/capathida/ForeverQuestXP/pull/29), [`#31`](https://github.com/capathida/ForeverQuestXP/pull/31), [`#33`](https://github.com/capathida/ForeverQuestXP/pull/33), [`#34`](https://github.com/capathida/ForeverQuestXP/pull/34))
+- **versioning:** Infört automatisk SemVer-versionshantering (`major`/`minor`/`patch`) per PR med PR-preview, synkad Release-PR, `CHANGELOG.md`, git-taggar och GitHub Releases
+
+## [0.16.0] - 2026-12-30
+
+### Tillagt
+- Initial release av **ForeverQuestXP** för WoW: Forever (`Interface: 16001`) med 9 flikar (`/fqxp`), Leveling HUD, Paladin Coach HUD, Gear/AH-analys, Yrkesplan (Mining, Engineering, First Aid) samt read-only MCP-server (`mcp_server/foreverquestxp_mcp.py`).
+
+[Unreleased]: https://github.com/capathida/ForeverQuestXP/compare/v0.16.1...HEAD
+[0.16.1]: https://github.com/capathida/ForeverQuestXP/releases/tag/v0.16.1
+[0.16.0]: https://github.com/capathida/ForeverQuestXP/releases/tag/v0.16.0
