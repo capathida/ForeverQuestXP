@@ -23,19 +23,10 @@ Versionsbumpen beräknas i prioritetsordning från **PR-labels** (explicit overr
 
 1. **Förhandsvisning på öppen PR ([`version-preview.yml`](../.github/workflows/version-preview.yml)):**
    - Så fort en PR öppnas, döps om eller får nya labels/commits kommenterar botten automatiskt vilken version PR:n kommer att ge vid merge (`v0.16.1 → v0.16.2`) och varför.
-2. **Automatisk Release-PR efter merge ([`version-bump.yml`](../.github/workflows/version-bump.yml)):**
-   - När PR:n mergas till `main` räknar `scripts/versioning/bump_version.py` ut nästa SemVer och uppdaterar alla synkade filer:
-     - `ForeverQuestXP.toc` (`## Version:` — bevarar `@project-version@` om packager-platshållare används)
-     - `Core.lua` (`ns.VERSION`)
-     - `mcp_server/foreverquestxp_mcp.py` (`SERVER_VERSION`)
-     - `README.md` (versionsbadge)
-     - `docs/FEATURES.md` (rubrikversion)
-     - `CHANGELOG.md`
-   - Ändringen pushas till branchen `chore/release-auto-bump` och en Release-PR (`chore(release): vX.Y.Z`) öppnas eller uppdateras. Om flera PR:er mergas tätt inpå varandra samlas de automatiskt i samma Release-PR med högsta bump-nivå och utan merge-konflikter.
-3. **Verifiering, Auto-Merge, Git-tagg & GitHub Release:**
-   - Workflowet triggar `Multi-Level Verification` (`verify.yml`) direkt på `chore/release-auto-bump` så att `Protect main`-kravet (`Verification Summary`) uppfylls.
-   - GitHub Auto-Merge (`--squash --delete-branch`) slår ihop Release-PR:n automatiskt så fort `Verification Summary` blir grön.
-   - Direkt efter merge skapas git-taggen `vX.Y.Z`, en GitHub Release med utdrag ur `CHANGELOG.md`, och CI-dashboarden (`gh-pages`) uppdateras med det nya versionsnumret.
+2. **Automatisk version-bump & publicering efter merge ([`version-bump.yml`](../.github/workflows/version-bump.yml)):**
+   - När PR:n mergas till `main` räknar `scripts/versioning/bump_version.py` ut nästa SemVer, uppdaterar alla synkade filer (`ForeverQuestXP.toc`, `Core.lua`, `mcp_server/foreverquestxp_mcp.py`, `README.md`, `docs/FEATURES.md` och `CHANGELOG.md`) och validerar med `scripts/verify/check_architecture.py`.
+   - **Läge 1 — Direkt commit till `main` (ingen separat Release-PR):** Om secret `RELEASE_BOT_TOKEN` är satt *och* rulesetet `Protect main` har bypass aktiverat (t.ex. *Repository admin* eller en GitHub App) pushas release-commiten `chore(release): vX.Y.Z` direkt till `main`, git-tagg `vX.Y.Z` + GitHub Release skapas omedelbart och `Multi-Level Verification` + `CodeQL` + `gh-pages`-dashboard triggas automatiskt.
+   - **Läge 2 — Automatisk Release-PR med Auto-Merge (fallback):** Om `Protect main` inte har bypass aktiverat faller workflowet automatiskt tillbaka till att öppna/uppdatera en Release-PR på `chore/release-auto-bump` med `RELEASE_BOT_TOKEN`, köra `Multi-Level Verification` (`pull_request`), auto-merga via GitHub Auto-Merge och sedan publicera git-tagg `vX.Y.Z` + GitHub Release + `gh-pages`-dashboard.
 
 ---
 
@@ -49,8 +40,14 @@ Versionsbumpen beräknas i prioritetsordning från **PR-labels** (explicit overr
 
 ---
 
-## 4. Repoinställningar som krävs för helautomatisk Auto-Merge
+## 4. Repoinställningar & `RELEASE_BOT_TOKEN` för 100% helautomatiskt flöde
 
-För att Release-PR:er ska kunna skapas och auto-mergas med standard-`GITHUB_TOKEN` (utan PAT) behöver följande två inställningar vara aktiverade under **Settings**:
-1. **Settings → General → Pull Requests:** ✅ *Allow auto-merge*
-2. **Settings → Actions → General → Workflow permissions:** ✅ *Allow GitHub Actions to create and approve pull requests*
+GitHubs standard-`GITHUB_TOKEN` har en inbyggd anti-rekursionsspärr (PR:er/merges gjorda av `GITHUB_TOKEN` hamnar i `action_required` och triggar inte efterföljande `push`/`pull_request`-flöden). För helt handfri körning:
+
+1. **Skapa en Fine-Grained PAT** (under GitHub → *Settings → Developer settings → Personal access tokens → Fine-grained tokens*) begränsad till enbart repot `capathida/ForeverQuestXP` med:
+   - **Contents:** Read and write
+   - **Pull requests:** Read and write
+   - **Workflows:** Read and write
+2. **Lägg in tokenen som repo-secret:** **Settings → Secrets and variables → Actions → New repository secret** med namnet **`RELEASE_BOT_TOKEN`**.
+3. **Valfritt — slippa separata Release-PR:er helt:** Under **Settings → Rules → Rulesets → `Protect main` → Bypass list**, lägg till **Repository admin** (eller din Release GitHub App). Då pushas `chore(release): vX.Y.Z` direkt till `main` utan extra PR:er (med automatisk fallback till Release-PR om bypass stängs av).
+4. **För Release-PR-läget (utan bypass):** Kontrollera att **Settings → General → Pull Requests → Allow auto-merge** är aktiverat.
