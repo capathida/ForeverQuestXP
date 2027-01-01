@@ -1,13 +1,13 @@
 {
-  "timestamp": "2027-01-01T13:34:39Z",
+  "timestamp": "2027-01-01T13:48:40Z",
   "repo": "capathida/ForeverQuestXP",
-  "sha": "a7f76443c69cbf37a5632619a379211b0746f6f4",
-  "short_sha": "a7f7644",
+  "sha": "8a29262ace31acdc383c7a516a71fe1d95c6a420",
+  "short_sha": "8a29262",
   "ref_name": "main",
   "event_name": "push",
-  "run_id": "53145627684",
-  "run_number": "53",
-  "commit_message": "ci(version): stöd Core/Init.lua i version-bump-workflow (#46)",
+  "run_id": "53147167348",
+  "run_number": "55",
+  "commit_message": "refactor(data): extract static lookup tables into Data/ modules (#2) (#45)",
   "version": "0.16.3",
   "passed_levels": 5,
   "total_levels": 5,
@@ -20,43 +20,73 @@
     "L5": "success"
   },
   "l1": {
-    "lua_files_checked": 22,
+    "lua_files_checked": 27,
     "luacheck_hygiene_warnings": 33,
     "luac_ok": true,
     "luacheck_critical_ok": true,
     "ruff_ok": true
   },
   "l2": {
-    "lua_passed": 27,
+    "lua_passed": 28,
     "lua_failed": 0,
     "python_passed": 24,
     "python_failed": 0,
-    "total_passed": 51,
+    "total_passed": 52,
     "total_failed": 0
   },
   "l3": {
-    "files_scanned": 52,
+    "files_scanned": 57,
     "errors_count": 0,
     "warnings_count": 0,
     "warnings": [],
     "errors": []
   },
   "l4": {
-    "total_loc": 15767,
-    "max_loc": 2421,
+    "total_loc": 15870,
+    "max_loc": 2389,
     "max_loc_module": "Collector.lua",
     "warn_loc_threshold": 1500,
     "max_loc_ceiling": 4000,
     "modules": [
       {
         "name": "Core.lua",
-        "loc": 2043,
+        "loc": 1968,
         "functions": 71,
         "status": "WARN"
       },
       {
+        "name": "Data/Quests.lua",
+        "loc": 132,
+        "functions": 0,
+        "status": "OK"
+      },
+      {
+        "name": "Data/Gear.lua",
+        "loc": 218,
+        "functions": 0,
+        "status": "OK"
+      },
+      {
+        "name": "Data/Professions.lua",
+        "loc": 169,
+        "functions": 0,
+        "status": "OK"
+      },
+      {
+        "name": "Data/Combat.lua",
+        "loc": 158,
+        "functions": 0,
+        "status": "OK"
+      },
+      {
+        "name": "Data/HUD.lua",
+        "loc": 43,
+        "functions": 0,
+        "status": "OK"
+      },
+      {
         "name": "Collector.lua",
-        "loc": 2421,
+        "loc": 2389,
         "functions": 41,
         "status": "WARN"
       },
@@ -68,25 +98,25 @@
       },
       {
         "name": "Gear.lua",
-        "loc": 2411,
+        "loc": 2213,
         "functions": 43,
         "status": "WARN"
       },
       {
         "name": "Professions.lua",
-        "loc": 1426,
+        "loc": 1273,
         "functions": 19,
         "status": "OK"
       },
       {
         "name": "Combat.lua",
-        "loc": 2000,
+        "loc": 1870,
         "functions": 33,
         "status": "WARN"
       },
       {
         "name": "HUD.lua",
-        "loc": 1158,
+        "loc": 1129,
         "functions": 32,
         "status": "OK"
       },
@@ -184,10 +214,10 @@
     "errors_count": 0,
     "warnings_count": 4,
     "warnings": [
-      "[SIZE] Core.lua has 2043 LOC (>1500 LOC modularization target, see #2)",
-      "[SIZE] Collector.lua has 2421 LOC (>1500 LOC modularization target, see #2)",
-      "[SIZE] Gear.lua has 2411 LOC (>1500 LOC modularization target, see #2)",
-      "[SIZE] Combat.lua has 2000 LOC (>1500 LOC modularization target, see #2)"
+      "[SIZE] Core.lua has 1968 LOC (>1500 LOC modularization target, see #2)",
+      "[SIZE] Collector.lua has 2389 LOC (>1500 LOC modularization target, see #2)",
+      "[SIZE] Gear.lua has 2213 LOC (>1500 LOC modularization target, see #2)",
+      "[SIZE] Combat.lua has 1870 LOC (>1500 LOC modularization target, see #2)"
     ],
     "errors": []
   },
@@ -196,7 +226,7 @@
       {
         "name": "Core XP scaling & decay (50k ops)",
         "ok": true,
-        "ms": 79.86,
+        "ms": 60.17,
         "budget_ms": 500,
         "mem_kb": 0.0,
         "budget_kb": 128
@@ -204,7 +234,7 @@
       {
         "name": "Core distance & travel formatting (50k ops)",
         "ok": true,
-        "ms": 102.21,
+        "ms": 74.05,
         "budget_ms": 800,
         "mem_kb": 0.0,
         "budget_kb": 128
@@ -212,7 +242,7 @@
       {
         "name": "HUD XP sync & rolling buckets (5k ops)",
         "ok": true,
-        "ms": 34.01,
+        "ms": 28.65,
         "budget_ms": 800,
         "mem_kb": 65.6,
         "budget_kb": 256
@@ -220,13 +250,13 @@
     ],
     "mcp": {
       "payload_kb": 174.9,
-      "parse_ms": 20.65,
+      "parse_ms": 16.56,
       "parse_budget_ms": 100.0,
       "peak_mem_mb": 1.53,
       "mem_budget_mb": 32.0,
       "parse_ok": true,
-      "tool_avg_ms": 20.13,
-      "tool_sweep_ms": 181.14,
+      "tool_avg_ms": 17.35,
+      "tool_sweep_ms": 156.15,
       "tool_budget_ms": 100.0,
       "tool_ok": true
     },
