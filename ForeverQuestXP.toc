@@ -8,6 +8,11 @@
 ## SavedVariablesPerCharacter: ForeverQuestXPCharDB
 
 Core.lua
+Data\Quests.lua
+Data\Gear.lua
+Data\Professions.lua
+Data\Combat.lua
+Data\HUD.lua
 Collector.lua
 Modules\Quests\Export.lua
 Gear.lua

@@ -4,6 +4,12 @@ local API = ns.API
 local DB = ns.DB
 local Collector = ns.Collector
 
+local QData = ns.Data.Quests
+local CLASS_SORT_IDS = QData.CLASS_SORT_IDS
+local ZERO_XP_MACHINE_QUESTS = QData.ZERO_XP_MACHINE_QUESTS
+local CUSTOM_PREREQ_FIXES = QData.CUSTOM_PREREQ_FIXES
+local TRICKY_REACH_QUESTS = QData.TRICKY_REACH_QUESTS
+local EVENT_OR_HOLIDAY_SORTS = QData.EVENT_OR_HOLIDAY_SORTS
 Collector.completedList = {}
 Collector.completedMap = {}
 Collector.activeList = {}
@@ -73,11 +79,6 @@ local function GetPlayerRaceAndClassBits()
     return raceBit, classBit
 end
 
-local CLASS_SORT_IDS = {
-    [-81] = true, [-141] = true, [-261] = true, [-162] = true,
-    [-262] = true, [-82] = true, [-161] = true, [-61] = true, [-263] = true,
-}
-
 local function IsSingleClassQuest(requiredClasses, zoneOrSort, classBit)
     if zoneOrSort and CLASS_SORT_IDS[zoneOrSort] then
         return true
@@ -94,12 +95,6 @@ local function IsSingleClassQuest(requiredClasses, zoneOrSort, classBit)
     end
     return v == 1
 end
-
--- 0-XP / maskin-varianter som inte är riktiga XP-quests (t.ex. Sparklematic 5200 i Gnomeregan)
-local ZERO_XP_MACHINE_QUESTS = {
-    [2951] = true, [2952] = true, [2953] = true,
-    [4601] = true, [4602] = true, [4603] = true, [4604] = true, [4605] = true, [4606] = true,
-}
 
 -- ============================================================================
 -- 1. Completed Quests Scanner
@@ -244,15 +239,6 @@ function Collector.EnsureReverseChainIndex(raceBit, classBit, playerFactionCode)
     Collector.reverseChainIndex = rev
     return rev
 end
-
-local CUSTOM_PREREQ_FIXES = {
-    [88757] = { 87318 }, -- Accessories of the Lost kräver Hearts of the Lost
-    [88758] = { 88757 }, -- Sentiments of the Lost kräver Accessories of the Lost
-}
-
-local TRICKY_REACH_QUESTS = {
-    [647] = { minMountLevel = 40, reason = "Kräver mount (Lv40), Swiftness Potion eller Slow Fall för att hoppa ner till Foggy MacKreel under Thandol Span!" },
-}
 
 local function TraceChain(currentQuestID, playerLevel, completedMap, activeMap, raceBit, classBit)
     local chain = {}
@@ -789,24 +775,6 @@ end
 -- ============================================================================
 -- 3. Recommended Next Quests & Quest Chains
 -- ============================================================================
-
--- Holiday / Event / Temp quest-kategorier som inte är normala tillgängliga quests
-local EVENT_OR_HOLIDAY_SORTS = {
-    [-1000] = true, -- SPECIALTEMP
-    [-404]  = true, -- WINTER_VEIL
-    [-402]  = true, -- HARVEST_FESTIVAL
-    [-378]  = true, -- CHILDRENS_WEEK
-    [-376]  = true, -- LOVE_IS_IN_THE_AIR
-    [-375]  = true, -- PILGRIMS_BOUNTY
-    [-374]  = true, -- NOBLEGARDEN
-    [-370]  = true, -- BREWFEST
-    [-369]  = true, -- MIDSUMMER
-    [-366]  = true, -- LUNAR_FESTIVAL
-    [-364]  = true, -- DARKMOON_FAIRE
-    [-41]   = true, -- DAY_OF_THE_DEAD
-    [-22]   = true, -- SEASONAL
-    [-21]   = true, -- HALLOWS_END
-}
 
 local function BuildPlayerSkillsMap()
     local skills = {}
