@@ -1,13 +1,13 @@
 {
-  "timestamp": "2027-01-01T11:47:58Z",
+  "timestamp": "2027-01-01T12:06:41Z",
   "repo": "capathida/ForeverQuestXP",
-  "sha": "97cdb23daf27a7f04e0f0284921165f724bb574c",
-  "short_sha": "97cdb23",
+  "sha": "b0c7097eb75887a97dfec540e6ff108828df6954",
+  "short_sha": "b0c7097",
   "ref_name": "main",
   "event_name": "push",
-  "run_id": "53133990094",
-  "run_number": "32",
-  "commit_message": "ci(version): automatisk SemVer-versionshantering per PR & v0.16.1 (#38)",
+  "run_id": "53135994504",
+  "run_number": "34",
+  "commit_message": "fix(combat,tests,ci): guard secret UnitIsUnit, add #7-#11 regression tests & fix L3 bandit status (#37)",
   "version": "0.16.1",
   "passed_levels": 5,
   "total_levels": 5,
@@ -27,11 +27,11 @@
     "ruff_ok": true
   },
   "l2": {
-    "lua_passed": 18,
+    "lua_passed": 23,
     "lua_failed": 0,
     "python_passed": 17,
     "python_failed": 0,
-    "total_passed": 35,
+    "total_passed": 40,
     "total_failed": 0
   },
   "l3": {
@@ -42,8 +42,8 @@
     "errors": []
   },
   "l4": {
-    "total_loc": 15408,
-    "max_loc": 3394,
+    "total_loc": 15413,
+    "max_loc": 3395,
     "max_loc_module": "UI.lua",
     "warn_loc_threshold": 1500,
     "max_loc_ceiling": 4000,
@@ -74,7 +74,7 @@
       },
       {
         "name": "Combat.lua",
-        "loc": 1996,
+        "loc": 2000,
         "functions": 33,
         "status": "WARN"
       },
@@ -86,7 +86,7 @@
       },
       {
         "name": "UI.lua",
-        "loc": 3394,
+        "loc": 3395,
         "functions": 42,
         "status": "WARN"
       }
@@ -97,8 +97,8 @@
       "[SIZE] Core.lua has 2043 LOC (>1500 LOC modularization target, see #2)",
       "[SIZE] Collector.lua has 2980 LOC (>1500 LOC modularization target, see #2)",
       "[SIZE] Gear.lua has 2411 LOC (>1500 LOC modularization target, see #2)",
-      "[SIZE] Combat.lua has 1996 LOC (>1500 LOC modularization target, see #2)",
-      "[SIZE] UI.lua has 3394 LOC (>1500 LOC modularization target, see #2)",
+      "[SIZE] Combat.lua has 2000 LOC (>1500 LOC modularization target, see #2)",
+      "[SIZE] UI.lua has 3395 LOC (>1500 LOC modularization target, see #2)",
       "[DEPLOY] deploy.ps1 still copies README.md to WoW AddOns folder (tracked in #20)"
     ],
     "errors": []
@@ -108,7 +108,7 @@
       {
         "name": "Core XP scaling & decay (50k ops)",
         "ok": true,
-        "ms": 46.44,
+        "ms": 40.74,
         "budget_ms": 500,
         "mem_kb": 0.0,
         "budget_kb": 128
@@ -116,7 +116,7 @@
       {
         "name": "Core distance & travel formatting (50k ops)",
         "ok": true,
-        "ms": 66.75,
+        "ms": 49.16,
         "budget_ms": 800,
         "mem_kb": 0.0,
         "budget_kb": 128
@@ -124,7 +124,7 @@
       {
         "name": "HUD XP sync & rolling buckets (5k ops)",
         "ok": true,
-        "ms": 20.78,
+        "ms": 16.69,
         "budget_ms": 800,
         "mem_kb": 65.6,
         "budget_kb": 256
@@ -132,13 +132,13 @@
     ],
     "mcp": {
       "payload_kb": 174.9,
-      "parse_ms": 12.63,
+      "parse_ms": 10.09,
       "parse_budget_ms": 100.0,
       "peak_mem_mb": 1.53,
       "mem_budget_mb": 32.0,
       "parse_ok": true,
-      "tool_avg_ms": 12.94,
-      "tool_sweep_ms": 116.49,
+      "tool_avg_ms": 10.21,
+      "tool_sweep_ms": 91.89,
       "tool_budget_ms": 100.0,
       "tool_ok": true
     },
