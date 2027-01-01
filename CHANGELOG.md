@@ -6,6 +6,11 @@ Formatet bygger på [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) och
 
 ## [Unreleased]
 
+## [0.16.3] - 2027-01-01
+
+### Prestanda & Refaktorering
+- **quests,events:** Fas 1 av #2 — separera Commands.lua, Events.lua och Modules/Quests/Export.lua ([#42](https://github.com/capathida/ForeverQuestXP/pull/42))
+- **ui:** Fas 2 av #2 — modularisera UI.lua till UI/ med Tab Registry ([#44](https://github.com/capathida/ForeverQuestXP/pull/44))
 ## [0.16.2] - 2027-01-01
 
 ### Fixat
@@ -28,7 +33,8 @@ Formatet bygger på [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) och
 ### Tillagt
 - Initial release av **ForeverQuestXP** för WoW: Forever (`Interface: 16001`) med 9 flikar (`/fqxp`), Leveling HUD, Paladin Coach HUD, Gear/AH-analys, Yrkesplan (Mining, Engineering, First Aid) samt read-only MCP-server (`mcp_server/foreverquestxp_mcp.py`).
 
-[Unreleased]: https://github.com/capathida/ForeverQuestXP/compare/v0.16.2...HEAD
+[Unreleased]: https://github.com/capathida/ForeverQuestXP/compare/v0.16.3...HEAD
+[0.16.3]: https://github.com/capathida/ForeverQuestXP/compare/v0.16.2...v0.16.3
 [0.16.2]: https://github.com/capathida/ForeverQuestXP/compare/v0.16.1...v0.16.2
 [0.16.1]: https://github.com/capathida/ForeverQuestXP/releases/tag/v0.16.1
 [0.16.0]: https://github.com/capathida/ForeverQuestXP/releases/tag/v0.16.0

@@ -554,6 +554,7 @@ def render_release_pr_body(
     entries: Sequence[ChangeEntry],
     changelog_section: str,
     repo: str = "capathida/ForeverQuestXP",
+    core_file: str = "Core.lua",
 ) -> str:
     """Render the automated Release PR body including persisted state metadata."""
     state = {
@@ -572,7 +573,7 @@ def render_release_pr_body(
         f"## Automatisk versionsuppdatering: `v{base_version}` → `v{new_version}` (`{bump_level}`)\n\n"
         "Denna PR skapades automatiskt efter merge till `main` och håller följande filer i synk:\n"
         "- `ForeverQuestXP.toc` (`## Version`)\n"
-        "- `Core.lua` (`ns.VERSION`)\n"
+        f"- `{core_file}` (`ns.VERSION`)\n"
         "- `mcp_server/foreverquestxp_mcp.py` (`SERVER_VERSION`)\n"
         "- `README.md` (versionsbadge)\n"
         "- `docs/FEATURES.md` (rubrikversion)\n"
@@ -795,6 +796,7 @@ def _cmd_plan_and_apply(args: argparse.Namespace) -> int:
     changed_files.append("CHANGELOG.md")
 
     pr_title = f"chore(release): v{new_version}"
+    core_rel = _find_core_version_file(repo_root).relative_to(repo_root).as_posix()
     pr_body = render_release_pr_body(
         base_version=current_version,
         new_version=new_version,
@@ -802,6 +804,7 @@ def _cmd_plan_and_apply(args: argparse.Namespace) -> int:
         entries=entries,
         changelog_section=changelog_section,
         repo=repo,
+        core_file=core_rel,
     )
     release_notes = extract_changelog_section(repo_root / "CHANGELOG.md", new_version)
 
