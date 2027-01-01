@@ -283,3 +283,17 @@ def test_skip_bump_for_docs_pr(tmp_path: Path) -> None:
     out = gh_out.read_text(encoding="utf-8")
     assert "should_bump=false" in out
     assert 'ns.VERSION = "0.16.1"' in (tmp_path / "Core.lua").read_text(encoding="utf-8")
+
+
+def test_apply_version_update_supports_core_init_lua(tmp_path: Path) -> None:
+    _create_fake_repo(tmp_path, version="0.16.3")
+    (tmp_path / "Core.lua").unlink()
+    (tmp_path / "Core").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "Core" / "Init.lua").write_text(
+        'local addonName, ns = ...\nns.VERSION = "0.16.3"\n',
+        encoding="utf-8",
+    )
+    changed = bv.apply_version_update(tmp_path, "0.16.4")
+    assert "Core/Init.lua" in changed
+    assert bv.read_current_version(tmp_path) == "0.16.4"
+

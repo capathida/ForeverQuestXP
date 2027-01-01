@@ -164,7 +164,11 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          git add ForeverQuestXP.toc Core.lua mcp_server/foreverquestxp_mcp.py README.md docs/FEATURES.md CHANGELOG.md
+          CORE_VERSION_FILE="Core.lua"
+          if [ -f "Core/Init.lua" ]; then
+            CORE_VERSION_FILE="Core/Init.lua"
+          fi
+          git add ForeverQuestXP.toc "$CORE_VERSION_FILE" mcp_server/foreverquestxp_mcp.py README.md docs/FEATURES.md CHANGELOG.md
           git commit -m "$PR_TITLE"
           HEAD_SHA="$(git rev-parse HEAD)"
 
