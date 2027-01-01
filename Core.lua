@@ -1,7 +1,7 @@
 local ADDON_NAME, ns = ...
 
 ns.ADDON_NAME = ADDON_NAME
-ns.VERSION = "0.16.0"
+ns.VERSION = "0.16.1"
 ns.QUEST_LOG_CAP = 40
 ns.API = {}
 ns.DB = {}

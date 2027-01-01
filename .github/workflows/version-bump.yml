@@ -1,0 +1,307 @@
+name: Automatic Version Bump & Release
+
+on:
+  pull_request:
+    branches: [main]
+    types: [closed]
+  workflow_dispatch:
+    inputs:
+      bump_level:
+        description: "Manuell version-bump (major, minor, patch)"
+        required: true
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+      reason:
+        description: "Anledning / changelog-beskrivning"
+        required: false
+        type: string
+        default: "Manuell versionsuppdatering"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: version-bump-main
+  cancel-in-progress: false
+
+jobs:
+  bump-version:
+    name: "Auto Version Bump & Release PR"
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (
+        github.event.pull_request.merged == true &&
+        !startsWith(github.event.pull_request.head.ref, 'chore/release-') &&
+        !startsWith(github.event.pull_request.head.ref, 'release/') &&
+        !startsWith(github.event.pull_request.title, 'chore(release):') &&
+        !contains(github.event.pull_request.labels.*.name, 'release')
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Collect PR metadata and existing Release PR state
+        id: meta
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require("fs");
+            const releaseBranch = "chore/release-auto-bump";
+
+            // Check if a pending Release PR is already open on releaseBranch
+            let existingPrNumber = "";
+            let existingPrBody = "";
+            const openReleasePrs = await github.rest.pulls.list({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: "open",
+              head: `${context.repo.owner}:${releaseBranch}`,
+              base: "main",
+            });
+            if (openReleasePrs.data.length > 0) {
+              existingPrNumber = String(openReleasePrs.data[0].number);
+              existingPrBody = openReleasePrs.data[0].body || "";
+            }
+            fs.writeFileSync("/tmp/existing-release-pr-body.txt", existingPrBody, "utf8");
+            core.setOutput("existing_pr_number", existingPrNumber);
+            core.setOutput("release_branch", releaseBranch);
+
+            if (context.eventName === "pull_request") {
+              const pr = context.payload.pull_request;
+              const labels = (pr.labels || []).map((l) => l.name);
+              fs.writeFileSync("/tmp/pr-labels.json", JSON.stringify(labels), "utf8");
+              fs.writeFileSync("/tmp/pr-body.txt", pr.body || "", "utf8");
+
+              let commitMessages = [];
+              try {
+                const commits = await github.paginate(github.rest.pulls.listCommits, {
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  pull_number: pr.number,
+                  per_page: 100,
+                });
+                commitMessages = commits.map((c) => (c.commit && c.commit.message) || "");
+              } catch (err) {
+                core.warning(`Could not list PR commits: ${err.message}`);
+              }
+              fs.writeFileSync("/tmp/pr-commits.json", JSON.stringify(commitMessages), "utf8");
+            } else {
+              fs.writeFileSync("/tmp/pr-labels.json", "[]", "utf8");
+              fs.writeFileSync("/tmp/pr-body.txt", "", "utf8");
+              fs.writeFileSync("/tmp/pr-commits.json", "[]", "utf8");
+            }
+
+      - name: Calculate SemVer bump and update synchronized files
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number || '0' }}
+          PR_TITLE: ${{ github.event.pull_request.title || '' }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login || github.actor }}
+          MANUAL_LEVEL: ${{ inputs.bump_level || '' }}
+          MANUAL_REASON: ${{ inputs.reason || '' }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            python3 scripts/versioning/bump_version.py plan-and-apply \
+              --manual-level "$MANUAL_LEVEL" \
+              --reason "$MANUAL_REASON" \
+              --author "$PR_AUTHOR" \
+              --existing-pr-body-file /tmp/existing-release-pr-body.txt \
+              --pr-body-out /tmp/release-pr-body.md \
+              --release-notes-out /tmp/release-notes.md \
+              --summary-out "$GITHUB_STEP_SUMMARY" \
+              --github-output "$GITHUB_OUTPUT"
+          else
+            python3 scripts/versioning/bump_version.py plan-and-apply \
+              --pr-number "$PR_NUMBER" \
+              --title "$PR_TITLE" \
+              --body-file /tmp/pr-body.txt \
+              --labels-json /tmp/pr-labels.json \
+              --commits-json /tmp/pr-commits.json \
+              --author "$PR_AUTHOR" \
+              --existing-pr-body-file /tmp/existing-release-pr-body.txt \
+              --pr-body-out /tmp/release-pr-body.md \
+              --release-notes-out /tmp/release-notes.md \
+              --summary-out "$GITHUB_STEP_SUMMARY" \
+              --github-output "$GITHUB_OUTPUT"
+          fi
+
+      - name: Commit & push release branch and open/update Release PR
+        id: release_pr
+        if: steps.plan.outputs.should_bump == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_BRANCH: ${{ steps.meta.outputs.release_branch }}
+          EXISTING_PR: ${{ steps.meta.outputs.existing_pr_number }}
+          NEW_VERSION: ${{ steps.plan.outputs.new_version }}
+          PR_TITLE: ${{ steps.plan.outputs.pr_title }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git checkout -B "$RELEASE_BRANCH"
+          git add ForeverQuestXP.toc Core.lua mcp_server/foreverquestxp_mcp.py README.md docs/FEATURES.md CHANGELOG.md
+          git commit -m "$PR_TITLE"
+          HEAD_SHA="$(git rev-parse HEAD)"
+          git push --force origin "$RELEASE_BRANCH"
+
+          if [ -n "$EXISTING_PR" ]; then
+            gh pr edit "$EXISTING_PR" --title "$PR_TITLE" --body-file /tmp/release-pr-body.md
+            PR_NUM="$EXISTING_PR"
+          else
+            PR_URL="$(gh pr create --base main --head "$RELEASE_BRANCH" --title "$PR_TITLE" --body-file /tmp/release-pr-body.md)"
+            PR_NUM="$(gh pr view "$PR_URL" --json number --jq '.number')"
+          fi
+
+          gh pr edit "$PR_NUM" --add-label release || true
+
+          # Dispatch Multi-Level Verification directly on the release branch so Verification Summary attaches to HEAD_SHA
+          gh workflow run verify.yml --ref "$RELEASE_BRANCH"
+
+          # Enable native GitHub Auto-Merge (squash + delete branch) when permitted by repo settings
+          if gh pr merge "$PR_NUM" --auto --squash --delete-branch; then
+            echo "auto_merge_enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Kunde inte aktivera Auto-Merge på Release-PR #$PR_NUM. Kontrollera att 'Allow auto-merge' och 'Allow GitHub Actions to create and approve pull requests' är aktiverade i repo-inställningarna."
+            echo "auto_merge_enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          echo "pr_number=$PR_NUM" >> "$GITHUB_OUTPUT"
+          echo "head_sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Wait for Auto-Merge and publish git tag + GitHub Release
+        if: steps.plan.outputs.should_bump == 'true' && steps.release_pr.outputs.auto_merge_enabled == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUM: ${{ steps.release_pr.outputs.pr_number }}
+          EXPECTED_HEAD_SHA: ${{ steps.release_pr.outputs.head_sha }}
+          NEW_VERSION: ${{ steps.plan.outputs.new_version }}
+        run: |
+          TAG="v${NEW_VERSION}"
+          MERGE_SHA=""
+
+          echo "Väntar på att Verification Summary ska passera och Auto-Merge ska slå ihop PR #${PR_NUM}..."
+          for i in $(seq 1 36); do
+            sleep 10
+            PR_STATE_JSON="$(gh pr view "$PR_NUM" --json state,headRefOid,mergeCommit)"
+            STATE="$(printf '%s' "$PR_STATE_JSON" | jq -r '.state')"
+            CUR_HEAD="$(printf '%s' "$PR_STATE_JSON" | jq -r '.headRefOid')"
+            if [ "$STATE" = "MERGED" ]; then
+              MERGE_SHA="$(printf '%s' "$PR_STATE_JSON" | jq -r '.mergeCommit.oid')"
+              echo "Release-PR #${PR_NUM} är mergad (${MERGE_SHA})!"
+              break
+            fi
+            if [ "$STATE" != "OPEN" ]; then
+              echo "Release-PR #${PR_NUM} har status ${STATE}; avbryter väntan."
+              break
+            fi
+            if [ "$CUR_HEAD" != "$EXPECTED_HEAD_SHA" ]; then
+              echo "Ny commit pushades till Release-PR #${PR_NUM}; överlåter hantering till den nyare körningen."
+              break
+            fi
+          done
+
+          if [ -z "$MERGE_SHA" ] || [ "$MERGE_SHA" = "null" ]; then
+            {
+              echo ""
+              echo "> ⏳ Release-PR #${PR_NUM} är öppen och väntar på merge. Git-tagg \`${TAG}\` och GitHub Release skapas automatiskt när den mergas."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          git fetch origin main --tags
+          if ! git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            git tag -a "$TAG" "$MERGE_SHA" -m "ForeverQuestXP ${TAG}"
+            git push origin "$TAG"
+          fi
+
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --target "$MERGE_SHA" \
+              --title "ForeverQuestXP ${TAG}" \
+              --notes-file /tmp/release-notes.md
+          fi
+
+          # Refresh CI dashboard & Shields.io badges on main/gh-pages with the new version
+          gh workflow run verify.yml --ref main || true
+
+          {
+            echo ""
+            echo "### ✅ Publicerad: \`${TAG}\`"
+            echo "- **Release-PR:** #${PR_NUM} (auto-mergad)"
+            echo "- **Git-tagg & GitHub Release:** \`${TAG}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  publish-release-on-manual-merge:
+    name: "Publish Tag & Release (Manual Release PR Merge)"
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.merged == true &&
+      (
+        startsWith(github.event.pull_request.head.ref, 'chore/release-') ||
+        startsWith(github.event.pull_request.head.ref, 'release/') ||
+        startsWith(github.event.pull_request.title, 'chore(release):') ||
+        contains(github.event.pull_request.labels.*.name, 'release')
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Extract version and release notes from CHANGELOG.md
+        id: notes
+        run: |
+          python3 scripts/versioning/bump_version.py extract-notes \
+            --out /tmp/release-notes.md \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: Create git tag and GitHub Release (idempotent)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NEW_VERSION: ${{ steps.notes.outputs.version }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          TAG="v${NEW_VERSION}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if ! git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            git tag -a "$TAG" "$MERGE_SHA" -m "ForeverQuestXP ${TAG}"
+            git push origin "$TAG"
+          fi
+
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --target "$MERGE_SHA" \
+              --title "ForeverQuestXP ${TAG}" \
+              --notes-file /tmp/release-notes.md
+          fi
