@@ -1,9 +1,10 @@
 -- Lightweight World of Warcraft (Forever / Lua 5.1) API mock harness for unit tests & benchmarks.
 local M = {}
 
-local function makeWidget()
+local function makeWidget(parent)
     local widget = {
         _shown = false,
+        _parent = parent,
         _attrs = {},
         _scripts = {},
         _events = {},
@@ -22,6 +23,7 @@ local function makeWidget()
             if key == "Show" then return function() self._shown = true end end
             if key == "Hide" then return function() self._shown = false end end
             if key == "IsShown" then return function() return self._shown end end
+            if key == "GetParent" then return function() return self._parent end end
             if key == "SetShown" then return function(_, v) self._shown = not not v end end
             if key == "SetAttribute" then return function(_, k, v) self._attrs[k] = v end end
             if key == "GetAttribute" then return function(_, k) return self._attrs[k] end end
@@ -158,8 +160,8 @@ function M.install(opts)
         end,
     }
 
-    _G.CreateFrame = function()
-        return makeWidget()
+    _G.CreateFrame = function(_, _, parent)
+        return makeWidget(parent)
     end
 
     _G.GetBuildInfo = function()
