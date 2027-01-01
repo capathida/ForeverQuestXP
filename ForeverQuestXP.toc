@@ -2,7 +2,7 @@
 ## Title: ForeverQuestXP
 ## Notes: Samlar gjorda & aktiva quests och hjälper dig maximera XP och hitta bästa quest-serierna i WoW Forever.
 ## Author: Johan
-## Version: 0.16.3
+## Version: 0.16.4
 ## OptionalDeps: Questie, QuestieDB
 ## SavedVariables: ForeverQuestXPDB
 ## SavedVariablesPerCharacter: ForeverQuestXPCharDB
