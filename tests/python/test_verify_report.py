@@ -311,3 +311,136 @@ def test_report_includes_coverage_packaging_and_perf_regression(tmp_path: Path) 
     assert pkg_badge["message"] == "39 Lua · 176 KB"
     assert pkg_badge["color"] == "2ea043"
 
+    latest = json.loads((site_dir / "latest.json").read_text(encoding="utf-8"))
+    assert latest["l2"]["python_coverage_pct"] == 90.4
+    assert latest["packaging"]["zip_size_kb"] == 176.5
+    html = (site_dir / "index.html").read_text(encoding="utf-8")
+    assert "coverage-pkg-card" in html
+    assert "module-bars-desc" in html
+
+
+def test_pr_vs_main_delta_report(tmp_path: Path) -> None:
+    metrics_dir = tmp_path / "metrics"
+    _write_sample_metrics(metrics_dir, nested=False)
+
+    # Update L4 to use modular paths and simulate PR changes relative to main baseline
+    l4_path = metrics_dir / "l4.json"
+    l4_data = json.loads(l4_path.read_text(encoding="utf-8"))
+    l4_data["modules"] = [
+        {"name": "Core/Init.lua", "loc": 310, "functions": 12, "status": "OK"},
+        {"name": "Modules/Combat/HUD.lua", "loc": 540, "functions": 18, "status": "OK"},
+        {"name": "UI/TabNew.lua", "loc": 120, "functions": 4, "status": "OK"},
+    ]
+    l4_data["total_loc"] = 970
+    l4_data["max_loc"] = 540
+    l4_data["max_loc_module"] = "Modules/Combat/HUD.lua"
+    l4_data["warn_loc_threshold"] = 1000
+    l4_data["max_loc_ceiling"] = 1500
+    l4_path.write_text(json.dumps(l4_data), encoding="utf-8")
+
+    baseline_path = tmp_path / "latest.json"
+    baseline_payload = {
+        "sha": "111111122222223333333",
+        "short_sha": "1111111",
+        "l1": {"lua_files_checked": 6, "luacheck_hygiene_warnings": 16},
+        "l2": {"lua_passed": 10, "lua_failed": 0, "python_passed": 15, "python_failed": 0, "total_passed": 25, "total_failed": 0},
+        "l3": {"errors_count": 0, "warnings_count": 2},
+        "l4": {
+            "total_loc": 900,
+            "modules": [
+                {"name": "Core/Init.lua", "loc": 300, "functions": 12, "status": "OK"},
+                {"name": "Modules/Combat/HUD.lua", "loc": 550, "functions": 18, "status": "OK"},
+                {"name": "Data/Legacy.lua", "loc": 50, "functions": 0, "status": "OK"},
+            ],
+        },
+        "l5": {
+            "lua_benchmarks": [
+                {"name": "Core XP scaling & decay (50k ops)", "ms": 40.0, "mem_kb": 10.0},
+                {"name": "Core distance & travel formatting (50k ops)", "ms": 70.0, "mem_kb": 9.5},
+                {"name": "HUD XP sync & rolling buckets (5k ops)", "ms": 31.2, "mem_kb": 24.0},
+            ],
+            "mcp": {"parse_ms": 7.00, "peak_mem_mb": 2.00, "tool_avg_ms": 3.50},
+        },
+    }
+    baseline_path.write_text(json.dumps(baseline_payload), encoding="utf-8")
+
+    pr_path = tmp_path / "pr_comment.md"
+    summary_path = tmp_path / "summary.md"
+    rc = gr.main(
+        [
+            "--metrics-dir",
+            str(metrics_dir),
+            "--l1-result",
+            "success",
+            "--l2-result",
+            "success",
+            "--l3-result",
+            "success",
+            "--l4-result",
+            "success",
+            "--l5-result",
+            "success",
+            "--sha",
+            "9999999abcdef",
+            "--ref-name",
+            "feat/test-delta",
+            "--event-name",
+            "pull_request",
+            "--baseline-in",
+            str(baseline_path),
+            "--summary-out",
+            str(summary_path),
+            "--pr-comment-out",
+            str(pr_path),
+        ]
+    )
+    assert rc == 0
+
+    pr_text = pr_path.read_text(encoding="utf-8")
+    assert "Baslinje (`main`): [`1111111`]" in pr_text
+    assert "| Nivå | Kontroll | Resultat | Mätvärden | Delta mot `main` |" in pr_text
+    assert "+1 Lua-filer, -2 varn." in pr_text
+    assert "+5 tester (Lua +2, Pytest +3)" in pr_text
+    assert "-1 varn." in pr_text
+    assert "+70 LOC (4 moduler:" in pr_text
+    assert "MCP -0.58 ms" in pr_text
+    assert "L4: Moduldelta mot <code>main</code> (4 ändrade moduler)" in pr_text
+    assert "| `UI/` | `UI/TabNew.lua` | — | 120 | 🆕 `+120` |" in pr_text
+    assert "| `Data/` | `Data/Legacy.lua` | 50 | — | 🗑️ `-50` |" in pr_text
+    assert "| Benchmark | Tid | Δ Tid | Budget | Minne | Δ Minne | Minnesbudget | Status |" in pr_text
+    assert "-0.58 ms" in pr_text
+    assert "+0.15 MB" in pr_text
+
+
+def test_same_sha_baseline_is_suppressed(tmp_path: Path) -> None:
+    metrics_dir = tmp_path / "metrics"
+    _write_sample_metrics(metrics_dir, nested=False)
+
+    baseline_path = tmp_path / "latest.json"
+    baseline_path.write_text(json.dumps({"sha": "samecommit1234", "short_sha": "samecom"}), encoding="utf-8")
+
+    pr_path = tmp_path / "pr.md"
+    rc = gr.main(
+        [
+            "--metrics-dir",
+            str(metrics_dir),
+            "--l1-result",
+            "success",
+            "--l2-result",
+            "success",
+            "--l3-result",
+            "success",
+            "--l4-result",
+            "success",
+            "--l5-result",
+            "success",
+            "--sha",
+            "samecommit1234",
+            "--baseline-in",
+            str(baseline_path),
+            "--pr-comment-out",
+            str(pr_path),
+        ]
+    )
+    assert rc == 0
+    assert "Delta mot `main`" not in pr_path.read_text(encoding="utf-8")

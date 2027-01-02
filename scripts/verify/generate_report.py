@@ -136,6 +136,181 @@ def _format_level_highlights(level: str, metrics: Optional[Dict[str, Any]]) -> s
     return "—"
 
 
+def _fmt_int_delta(delta: int, suffix: str = "") -> str:
+    if delta == 0:
+        return f"±0{suffix}"
+    sign = "+" if delta > 0 else ""
+    return f"{sign}{delta}{suffix}"
+
+
+def _fmt_float_delta(delta: float, decimals: int = 2, suffix: str = "") -> str:
+    if abs(delta) < (0.5 * (10 ** (-decimals))):
+        return f"±{0.0:.{decimals}f}{suffix}"
+    sign = "+" if delta > 0 else ""
+    return f"{sign}{delta:.{decimals}f}{suffix}"
+
+
+def _module_domain(mod_name: str) -> str:
+    if "/" in mod_name:
+        return mod_name.split("/", 1)[0] + "/"
+    return "Root"
+
+
+def _compute_module_deltas(
+    current_modules: List[Dict[str, Any]],
+    baseline_modules: List[Dict[str, Any]],
+) -> Tuple[Dict[str, Dict[str, Any]], List[Dict[str, Any]]]:
+    cur_map = {str(m.get("name", "")): int(m.get("loc", 0)) for m in current_modules if m.get("name")}
+    base_map = {str(m.get("name", "")): int(m.get("loc", 0)) for m in baseline_modules if m.get("name")}
+
+    per_module: Dict[str, Dict[str, Any]] = {}
+    changed: List[Dict[str, Any]] = []
+
+    for name in sorted(set(cur_map) | set(base_map)):
+        cur_loc = cur_map.get(name)
+        base_loc = base_map.get(name)
+        if cur_loc is not None and base_loc is None:
+            info = {
+                "name": name,
+                "domain": _module_domain(name),
+                "base_loc": None,
+                "loc": cur_loc,
+                "delta": cur_loc,
+                "kind": "added",
+            }
+            per_module[name] = info
+            changed.append(info)
+        elif cur_loc is None and base_loc is not None:
+            info = {
+                "name": name,
+                "domain": _module_domain(name),
+                "base_loc": base_loc,
+                "loc": 0,
+                "delta": -base_loc,
+                "kind": "removed",
+            }
+            per_module[name] = info
+            changed.append(info)
+        elif cur_loc is not None and base_loc is not None:
+            delta = cur_loc - base_loc
+            kind = "changed" if delta != 0 else "unchanged"
+            info = {
+                "name": name,
+                "domain": _module_domain(name),
+                "base_loc": base_loc,
+                "loc": cur_loc,
+                "delta": delta,
+                "kind": kind,
+            }
+            per_module[name] = info
+            if delta != 0:
+                changed.append(info)
+
+    changed.sort(key=lambda item: (-abs(int(item["delta"])), str(item["name"])))
+    return per_module, changed
+
+
+def _format_level_delta(
+    level: str,
+    metrics: Optional[Dict[str, Any]],
+    baseline: Optional[Dict[str, Any]],
+) -> str:
+    if not metrics or not baseline:
+        return "—"
+
+    base_lvl = baseline.get(level.lower())
+    if not isinstance(base_lvl, dict):
+        return "—"
+
+    if level == "L1":
+        parts: List[str] = []
+        cur_files = metrics.get("lua_files_checked")
+        base_files = base_lvl.get("lua_files_checked")
+        if isinstance(cur_files, int) and isinstance(base_files, int) and cur_files != base_files:
+            parts.append(f"{_fmt_int_delta(cur_files - base_files)} Lua-filer")
+        cur_hyg = metrics.get("luacheck_hygiene_warnings")
+        base_hyg = base_lvl.get("luacheck_hygiene_warnings")
+        if isinstance(cur_hyg, int) and isinstance(base_hyg, int):
+            d_hyg = cur_hyg - base_hyg
+            if d_hyg != 0:
+                parts.append(f"{_fmt_int_delta(d_hyg)} varn.")
+        return ", ".join(parts) if parts else "Oförändrat"
+
+    if level == "L2":
+        cur_lua = int(metrics.get("lua_passed", 0))
+        base_lua = int(base_lvl.get("lua_passed", 0))
+        cur_py = int(metrics.get("python_passed", 0))
+        base_py = int(base_lvl.get("python_passed", 0))
+        cur_tot = cur_lua + cur_py
+        base_tot = base_lua + base_py
+        d_tot = cur_tot - base_tot
+        d_lua = cur_lua - base_lua
+        d_py = cur_py - base_py
+        cur_fail = int(metrics.get("lua_failed", 0)) + int(metrics.get("python_failed", 0))
+        base_fail = int(base_lvl.get("lua_failed", 0)) + int(base_lvl.get("python_failed", 0))
+        d_fail = cur_fail - base_fail
+
+        parts = []
+        if d_tot != 0 or d_lua != 0 or d_py != 0:
+            sub: List[str] = []
+            if d_lua != 0:
+                sub.append(f"Lua {_fmt_int_delta(d_lua)}")
+            if d_py != 0:
+                sub.append(f"Pytest {_fmt_int_delta(d_py)}")
+            detail = f" ({', '.join(sub)})" if sub else ""
+            parts.append(f"{_fmt_int_delta(d_tot)} tester{detail}")
+        if d_fail != 0:
+            parts.append(f"{_fmt_int_delta(d_fail)} fail")
+        return ", ".join(parts) if parts else "Oförändrat"
+
+    if level == "L3":
+        d_err = int(metrics.get("errors_count", 0)) - int(base_lvl.get("errors_count", 0))
+        d_warn = int(metrics.get("warnings_count", 0)) - int(base_lvl.get("warnings_count", 0))
+        parts = []
+        if d_err != 0:
+            parts.append(f"{_fmt_int_delta(d_err)} fel")
+        if d_warn != 0:
+            parts.append(f"{_fmt_int_delta(d_warn)} varn.")
+        return ", ".join(parts) if parts else "Oförändrat"
+
+    if level == "L4":
+        cur_loc = int(metrics.get("total_loc", 0))
+        base_loc = int(base_lvl.get("total_loc", 0))
+        d_loc = cur_loc - base_loc
+        _, changed_mods = _compute_module_deltas(metrics.get("modules") or [], base_lvl.get("modules") or [])
+        if d_loc == 0 and not changed_mods:
+            return "Oförändrat"
+        loc_str = f"{_fmt_int_delta(d_loc)} LOC"
+        if changed_mods:
+            domain_totals: Dict[str, int] = {}
+            for item in changed_mods:
+                dom = str(item["domain"])
+                domain_totals[dom] = domain_totals.get(dom, 0) + int(item["delta"])
+            dom_parts = [f"`{dom}` {_fmt_int_delta(val)}" for dom, val in sorted(domain_totals.items()) if val != 0]
+            mod_label = "modul" if len(changed_mods) == 1 else "moduler"
+            extra = f" ({len(changed_mods)} {mod_label}" + (f": {', '.join(dom_parts)}" if dom_parts else "") + ")"
+            return loc_str + extra
+        return loc_str
+
+    if level == "L5":
+        parts = []
+        cur_mcp = metrics.get("mcp") or {}
+        base_mcp = base_lvl.get("mcp") or {}
+        cur_parse = cur_mcp.get("parse_ms")
+        base_parse = base_mcp.get("parse_ms")
+        if isinstance(cur_parse, (int, float)) and isinstance(base_parse, (int, float)):
+            parts.append(f"MCP {_fmt_float_delta(float(cur_parse) - float(base_parse), 2, ' ms')}")
+        cur_lua = metrics.get("lua_benchmarks") or []
+        base_lua = base_lvl.get("lua_benchmarks") or []
+        if cur_lua and base_lua:
+            cur_max = max(float(b.get("ms", 0.0)) for b in cur_lua)
+            base_max = max(float(b.get("ms", 0.0)) for b in base_lua)
+            parts.append(f"Lua max {_fmt_float_delta(cur_max - base_max, 1, ' ms')}")
+        return ", ".join(parts) if parts else "—"
+
+    return "—"
+
+
 def _build_mermaid_diagram(results: Dict[str, str]) -> str:
     def style_for(res: str) -> str:
         if res == "success":
@@ -175,20 +350,59 @@ def _render_details_sections(
     level_metrics: Dict[str, Optional[Dict[str, Any]]],
     perf_regression: Optional[Dict[str, Any]] = None,
     packaging: Optional[Dict[str, Any]] = None,
+    baseline: Optional[Dict[str, Any]] = None,
 ) -> List[str]:
     sections: List[str] = []
 
     l4 = level_metrics.get("L4")
+    base_l4 = baseline.get("l4") if isinstance(baseline, dict) else None
+    has_l4_baseline = isinstance(base_l4, dict) and bool(base_l4.get("modules"))
+
     if l4 and l4.get("modules"):
+        per_mod_delta: Dict[str, Dict[str, Any]] = {}
+        changed_mods: List[Dict[str, Any]] = []
+        if has_l4_baseline:
+            per_mod_delta, changed_mods = _compute_module_deltas(l4["modules"], base_l4.get("modules") or [])
+
+        if changed_mods:
+            c_lines = [
+                "<details>",
+                f"<summary><b>L4: Moduldelta mot <code>main</code> ({len(changed_mods)} ändrade moduler)</b></summary>",
+                "",
+                "| Lager | Modul | `main` LOC | PR LOC | Delta |",
+                "| :--- | :--- | ---: | ---: | ---: |",
+            ]
+            for item in changed_mods:
+                base_str = "—" if item["base_loc"] is None else str(item["base_loc"])
+                pr_str = "—" if item["kind"] == "removed" else str(item["loc"])
+                if item["kind"] == "added":
+                    delta_str = f"🆕 `+{item['loc']}`"
+                elif item["kind"] == "removed":
+                    delta_str = f"🗑️ `-{item['base_loc']}`"
+                else:
+                    delta_str = f"`{_fmt_int_delta(int(item['delta']))}`"
+                c_lines.append(f"| `{item['domain']}` | `{item['name']}` | {base_str} | {pr_str} | {delta_str} |")
+            c_lines.extend(["", "</details>"])
+            sections.append("\n".join(c_lines))
+
         warn_t = int(l4.get("warn_loc_threshold", 1000))
         max_c = int(l4.get("max_loc_ceiling", 1500))
-        lines = [
-            "<details>",
-            f"<summary><b>L4: Modulstorlekar (LOC mot varning {warn_t} / tak {max_c})</b></summary>",
-            "",
-            "| Modul | LOC | Funktioner | Andel av tak | Status |",
-            "| :--- | ---: | ---: | :--- | :--- |",
-        ]
+        if has_l4_baseline:
+            lines = [
+                "<details>",
+                f"<summary><b>L4: Modulstorlekar (LOC mot varning {warn_t} / tak {max_c})</b></summary>",
+                "",
+                "| Modul | LOC | Delta | Funktioner | Andel av tak | Status |",
+                "| :--- | ---: | ---: | ---: | :--- | :--- |",
+            ]
+        else:
+            lines = [
+                "<details>",
+                f"<summary><b>L4: Modulstorlekar (LOC mot varning {warn_t} / tak {max_c})</b></summary>",
+                "",
+                "| Modul | LOC | Funktioner | Andel av tak | Status |",
+                "| :--- | ---: | ---: | :--- | :--- |",
+            ]
         for mod in sorted(l4["modules"], key=lambda m: int(m.get("loc", 0)), reverse=True):
             loc = int(mod.get("loc", 0))
             fns = int(mod.get("functions", 0))
@@ -196,43 +410,115 @@ def _render_details_sections(
             badge = "✅ OK" if st == "OK" else ("⚠️ WARN" if st == "WARN" else "❌ FAIL")
             pct = int(round((loc / max_c) * 100)) if max_c > 0 else 0
             bar = _progress_bar(loc, max_c, width=10)
-            lines.append(f"| `{mod['name']}` | {loc} | {fns} | `{bar}` {pct}% | {badge} |")
+            if has_l4_baseline:
+                d_info = per_mod_delta.get(str(mod["name"]))
+                if not d_info:
+                    d_col = "—"
+                elif d_info["kind"] == "added":
+                    d_col = f"🆕 `+{loc}`"
+                else:
+                    d_col = _fmt_int_delta(int(d_info["delta"]))
+                lines.append(f"| `{mod['name']}` | {loc} | {d_col} | {fns} | `{bar}` {pct}% | {badge} |")
+            else:
+                lines.append(f"| `{mod['name']}` | {loc} | {fns} | `{bar}` {pct}% | {badge} |")
         lines.extend(["", "</details>"])
         sections.append("\n".join(lines))
 
     l5 = level_metrics.get("L5")
+    base_l5 = baseline.get("l5") if isinstance(baseline, dict) else None
+    has_l5_baseline = isinstance(base_l5, dict) and bool(base_l5.get("lua_benchmarks") or base_l5.get("mcp"))
+
     if l5:
         lua_benches = l5.get("lua_benchmarks") or []
         mcp_data = l5.get("mcp") or {}
+        base_lua_map = {
+            str(b.get("name", "")): b for b in ((base_l5 or {}).get("lua_benchmarks") or []) if isinstance(b, dict)
+        }
+        base_mcp = (base_l5 or {}).get("mcp") or {}
+
         if lua_benches or mcp_data:
-            lines = [
-                "<details>",
-                "<summary><b>L5: Prestanda- & minnesbenchmarks (Lua 5.1 & Python MCP)</b></summary>",
-                "",
-                "| Benchmark | Tid | Budget | Minne | Minnesbudget | Status |",
-                "| :--- | ---: | ---: | ---: | ---: | :--- |",
-            ]
+            if has_l5_baseline:
+                lines = [
+                    "<details>",
+                    "<summary><b>L5: Prestanda- & minnesbenchmarks (Lua 5.1 & Python MCP)</b></summary>",
+                    "",
+                    "| Benchmark | Tid | Δ Tid | Budget | Minne | Δ Minne | Minnesbudget | Status |",
+                    "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | :--- |",
+                ]
+            else:
+                lines = [
+                    "<details>",
+                    "<summary><b>L5: Prestanda- & minnesbenchmarks (Lua 5.1 & Python MCP)</b></summary>",
+                    "",
+                    "| Benchmark | Tid | Budget | Minne | Minnesbudget | Status |",
+                    "| :--- | ---: | ---: | ---: | ---: | :--- |",
+                ]
             for b in lua_benches:
                 ok_str = "✅ Pass" if b.get("ok") else "❌ Fail"
-                lines.append(
-                    f"| {b['name']} | {float(b['ms']):.2f} ms | <= {b['budget_ms']} ms "
-                    f"| {float(b['mem_kb']):.1f} KB | <= {b['budget_kb']} KB | {ok_str} |"
-                )
+                if has_l5_baseline:
+                    base_b = base_lua_map.get(str(b.get("name", "")))
+                    d_ms = (
+                        _fmt_float_delta(float(b["ms"]) - float(base_b["ms"]), 2, " ms")
+                        if base_b and isinstance(base_b.get("ms"), (int, float))
+                        else "—"
+                    )
+                    d_kb = (
+                        _fmt_float_delta(float(b["mem_kb"]) - float(base_b["mem_kb"]), 1, " KB")
+                        if base_b and isinstance(base_b.get("mem_kb"), (int, float))
+                        else "—"
+                    )
+                    lines.append(
+                        f"| {b['name']} | {float(b['ms']):.2f} ms | {d_ms} | <= {b['budget_ms']} ms "
+                        f"| {float(b['mem_kb']):.1f} KB | {d_kb} | <= {b['budget_kb']} KB | {ok_str} |"
+                    )
+                else:
+                    lines.append(
+                        f"| {b['name']} | {float(b['ms']):.2f} ms | <= {b['budget_ms']} ms "
+                        f"| {float(b['mem_kb']):.1f} KB | <= {b['budget_kb']} KB | {ok_str} |"
+                    )
             if mcp_data:
                 p_ok = "✅ Pass" if mcp_data.get("parse_ok") else "❌ Fail"
                 t_ok = "✅ Pass" if mcp_data.get("tool_ok") else "❌ Fail"
                 payload_kb = float(mcp_data.get("payload_kb", 0.0))
-                lines.append(
-                    f"| MCP extract+parse (~{payload_kb:.0f} KB SV) | {float(mcp_data.get('parse_ms', 0.0)):.2f} ms "
-                    f"| <= {float(mcp_data.get('parse_budget_ms', 100.0)):.0f} ms "
-                    f"| {float(mcp_data.get('peak_mem_mb', 0.0)):.2f} MB "
-                    f"| <= {float(mcp_data.get('mem_budget_mb', 32.0)):.0f} MB | {p_ok} |"
-                )
-                lines.append(
-                    f"| MCP 9-tool sweep (snitt/verktyg) | {float(mcp_data.get('tool_avg_ms', 0.0)):.2f} ms "
-                    f"| <= {float(mcp_data.get('tool_budget_ms', 100.0)):.0f} ms "
-                    f"| — (totalt {float(mcp_data.get('tool_sweep_ms', 0.0)):.2f} ms) | — | {t_ok} |"
-                )
+                if has_l5_baseline:
+                    d_parse = (
+                        _fmt_float_delta(float(mcp_data.get("parse_ms", 0.0)) - float(base_mcp["parse_ms"]), 2, " ms")
+                        if isinstance(base_mcp.get("parse_ms"), (int, float))
+                        else "—"
+                    )
+                    d_mem = (
+                        _fmt_float_delta(float(mcp_data.get("peak_mem_mb", 0.0)) - float(base_mcp["peak_mem_mb"]), 2, " MB")
+                        if isinstance(base_mcp.get("peak_mem_mb"), (int, float))
+                        else "—"
+                    )
+                    d_tool = (
+                        _fmt_float_delta(float(mcp_data.get("tool_avg_ms", 0.0)) - float(base_mcp["tool_avg_ms"]), 2, " ms")
+                        if isinstance(base_mcp.get("tool_avg_ms"), (int, float))
+                        else "—"
+                    )
+                    lines.append(
+                        f"| MCP extract+parse (~{payload_kb:.0f} KB SV) | {float(mcp_data.get('parse_ms', 0.0)):.2f} ms "
+                        f"| {d_parse} | <= {float(mcp_data.get('parse_budget_ms', 100.0)):.0f} ms "
+                        f"| {float(mcp_data.get('peak_mem_mb', 0.0)):.2f} MB | {d_mem} "
+                        f"| <= {float(mcp_data.get('mem_budget_mb', 32.0)):.0f} MB | {p_ok} |"
+                    )
+                    lines.append(
+                        f"| MCP 9-tool sweep (snitt/verktyg) | {float(mcp_data.get('tool_avg_ms', 0.0)):.2f} ms "
+                        f"| {d_tool} | <= {float(mcp_data.get('tool_budget_ms', 100.0)):.0f} ms "
+                        f"| — (totalt {float(mcp_data.get('tool_sweep_ms', 0.0)):.2f} ms) | — | — | {t_ok} |"
+                    )
+                else:
+                    lines.append(
+                        f"| MCP extract+parse (~{payload_kb:.0f} KB SV) | {float(mcp_data.get('parse_ms', 0.0)):.2f} ms "
+                        f"| <= {float(mcp_data.get('parse_budget_ms', 100.0)):.0f} ms "
+                        f"| {float(mcp_data.get('peak_mem_mb', 0.0)):.2f} MB "
+                        f"| <= {float(mcp_data.get('mem_budget_mb', 32.0)):.0f} MB | {p_ok} |"
+                    )
+                    lines.append(
+                        f"| MCP 9-tool sweep (snitt/verktyg) | {float(mcp_data.get('tool_avg_ms', 0.0)):.2f} ms "
+                        f"| <= {float(mcp_data.get('tool_budget_ms', 100.0)):.0f} ms "
+                        f"| — (totalt {float(mcp_data.get('tool_sweep_ms', 0.0)):.2f} ms) | — | {t_ok} |"
+                    )
             lines.extend(["", "</details>"])
             sections.append("\n".join(lines))
 
@@ -335,6 +621,7 @@ def render_markdown_report(
     include_marker: bool,
     perf_regression: Optional[Dict[str, Any]] = None,
     packaging: Optional[Dict[str, Any]] = None,
+    baseline: Optional[Dict[str, Any]] = None,
 ) -> str:
     passed_count = sum(1 for lvl, _, _ in LEVEL_META if results.get(lvl) == "success")
     total_levels = len(LEVEL_META)
@@ -375,6 +662,14 @@ def render_markdown_report(
         else:
             phase = event_name
         context_parts.append(f"Läge: **{phase}**")
+    if baseline:
+        base_sha = str(baseline.get("sha") or "")
+        base_short = str(baseline.get("short_sha") or _short_sha(base_sha))
+        if base_sha:
+            base_link = f"[`{base_short}`](https://github.com/{repo}/commit/{base_sha})"
+        else:
+            base_link = f"`{base_short}`"
+        context_parts.append(f"Baslinje (`main`): {base_link}")
     if run_link:
         context_parts.append(run_link)
     if dash_url:
@@ -386,18 +681,36 @@ def render_markdown_report(
         lines.append(_build_mermaid_diagram(results))
         lines.append("")
 
-    lines.extend(
-        [
-            "| Nivå | Kontroll | Resultat | Mätvärden |",
-            "| :--- | :--- | :--- | :--- |",
-        ]
-    )
-    for lvl, title, subtitle in LEVEL_META:
-        res_str = _status_icon(results[lvl])
-        highlights = _format_level_highlights(lvl, level_metrics.get(lvl))
-        lines.append(f"| **{lvl}** | {title} ({subtitle}) | {res_str} | {highlights} |")
+    if baseline:
+        lines.extend(
+            [
+                "| Nivå | Kontroll | Resultat | Mätvärden | Delta mot `main` |",
+                "| :--- | :--- | :--- | :--- | :--- |",
+            ]
+        )
+        for lvl, title, subtitle in LEVEL_META:
+            res_str = _status_icon(results[lvl])
+            highlights = _format_level_highlights(lvl, level_metrics.get(lvl))
+            delta_str = _format_level_delta(lvl, level_metrics.get(lvl), baseline)
+            lines.append(f"| **{lvl}** | {title} ({subtitle}) | {res_str} | {highlights} | {delta_str} |")
+    else:
+        lines.extend(
+            [
+                "| Nivå | Kontroll | Resultat | Mätvärden |",
+                "| :--- | :--- | :--- | :--- |",
+            ]
+        )
+        for lvl, title, subtitle in LEVEL_META:
+            res_str = _status_icon(results[lvl])
+            highlights = _format_level_highlights(lvl, level_metrics.get(lvl))
+            lines.append(f"| **{lvl}** | {title} ({subtitle}) | {res_str} | {highlights} |")
 
-    details = _render_details_sections(level_metrics, perf_regression=perf_regression, packaging=packaging)
+    details = _render_details_sections(
+        level_metrics,
+        perf_regression=perf_regression,
+        packaging=packaging,
+        baseline=baseline,
+    )
     if details:
         lines.append("")
         lines.append("\n\n".join(details))
@@ -814,7 +1127,7 @@ DASHBOARD_HTML_TEMPLATE = """<!DOCTYPE html>
       <section class="grid-charts">
         <div class="card">
           <h2>L4: Modulstorlekar (LOC)</h2>
-          <p class="card-desc">Gula linjen markerar modulariseringsmålet (1 000 LOC); full bredd = hårt tak (1 500 LOC).</p>
+          <p class="card-desc" id="module-bars-desc">Gula linjen markerar modulariseringsmålet (1 000 LOC); full bredd = hårt tak (1 500 LOC).</p>
           <div id="module-bars"></div>
         </div>
 
@@ -830,6 +1143,13 @@ DASHBOARD_HTML_TEMPLATE = """<!DOCTYPE html>
             </table>
           </div>
         </div>
+      </section>
+
+      <section class="card" id="coverage-pkg-card" style="display:none">
+        <h2>Kodtäckning &amp; Paketering (Post-merge)</h2>
+        <p class="card-desc">Historik för Python-testtäckning (%) och paketerad `.zip`-storlek (KB) från post-merge-kontroller.</p>
+        <div class="legend" id="coverage-pkg-legend"></div>
+        <div class="chart-wrap"><svg class="chart" id="coverage-pkg-chart" viewBox="0 0 540 220"></svg></div>
       </section>
 
       <section class="card">
@@ -1065,6 +1385,12 @@ DASHBOARD_HTML_TEMPLATE = """<!DOCTYPE html>
       const warnT = l4.warn_loc_threshold || 1000;
       const maxC = l4.max_loc_ceiling || 1500;
       const warnPct = Math.min(100, (warnT / maxC) * 100);
+      const modDescEl = document.getElementById("module-bars-desc");
+      if (modDescEl) {
+        modDescEl.textContent =
+          `Gula linjen markerar modulariseringsmålet (${warnT.toLocaleString("sv-SE")} LOC); ` +
+          `full bredd = hårt tak (${maxC.toLocaleString("sv-SE")} LOC).`;
+      }
       document.getElementById("module-bars").innerHTML = modules.length
         ? modules.map((m) => {
             const pct = Math.min(100, ((m.loc || 0) / maxC) * 100);
@@ -1083,6 +1409,21 @@ DASHBOARD_HTML_TEMPLATE = """<!DOCTYPE html>
             `;
           }).join("")
         : `<p class="card-desc">Inga moduler rapporterade.</p>`;
+
+      const hasCov = history.some((r) => typeof r.l2?.python_coverage_pct === "number");
+      const hasPkg = history.some((r) => typeof r.packaging?.zip_size_kb === "number");
+      const covPkgCard = document.getElementById("coverage-pkg-card");
+      if (covPkgCard && (hasCov || hasPkg)) {
+        covPkgCard.style.display = "block";
+        const extraSeries = [];
+        if (hasCov) {
+          extraSeries.push({ label: "Python-täckning (%)", color: "#3fb950", unit: "%", get: (r) => r.l2?.python_coverage_pct });
+        }
+        if (hasPkg) {
+          extraSeries.push({ label: "Addon .zip-storlek (KB)", color: "#4cc9f0", unit: " KB", get: (r) => r.packaging?.zip_size_kb });
+        }
+        renderLineChart("coverage-pkg-chart", "coverage-pkg-legend", history, extraSeries, hasCov && !hasPkg ? "%" : "");
+      }
 
       const benchRows = [];
       for (const b of (latest.l5?.lua_benchmarks || [])) {
@@ -1206,6 +1547,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--pr-comment-out", type=Path, default=None, help="Output Markdown path for sticky PR comment")
     parser.add_argument("--site-out", type=Path, default=None, help="Output directory for GitHub Pages dashboard & badges")
     parser.add_argument("--history-in", type=Path, default=None, help="Optional existing history.json to append to")
+    parser.add_argument(
+        "--baseline-in",
+        type=Path,
+        default=None,
+        help="Optional baseline latest.json from gh-pages for PR-vs-main delta comparison",
+    )
     args = parser.parse_args(argv)
 
     results = {
@@ -1239,6 +1586,11 @@ def main(argv: Optional[List[str]] = None) -> int:
             exclude_run_id=str(args.run_id or ""),
         )
 
+    baseline = _load_json(args.baseline_in) if args.baseline_in is not None else None
+    if baseline and args.sha and str(baseline.get("sha") or "") == args.sha:
+        # Don't show a 0-delta diff against the exact same commit on main
+        baseline = None
+
     ts = args.timestamp or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     meta = {
         "repo": args.repo,
@@ -1260,6 +1612,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             include_marker=False,
             perf_regression=perf_regression,
             packaging=packaging_metrics,
+            baseline=baseline,
         )
         args.summary_out.parent.mkdir(parents=True, exist_ok=True)
         args.summary_out.write_text(summary_md, encoding="utf-8")
@@ -1273,6 +1626,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             include_marker=True,
             perf_regression=perf_regression,
             packaging=packaging_metrics,
+            baseline=baseline,
         )
         args.pr_comment_out.parent.mkdir(parents=True, exist_ok=True)
         args.pr_comment_out.write_text(pr_md, encoding="utf-8")

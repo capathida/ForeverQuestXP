@@ -253,9 +253,233 @@ def check_lua_security_and_taint(errors: List[str], warnings: List[str]) -> int:
     return len(lua_files)
 
 
+SARIF_SCHEMA_URI = "https://json.schemastore.org/sarif-2.1.0.json"
+
+SARIF_RULE_DEFS: Dict[str, Dict[str, Any]] = {
+    "FQXP-SEC-001": {
+        "id": "FQXP-SEC-001",
+        "name": "HardcodedSecretDetected",
+        "shortDescription": {"text": "Potential hardcoded secret or credential token detected"},
+        "fullDescription": {
+            "text": "Scans tracked repository text files for GitHub PATs, private key headers, and AWS access keys."
+        },
+        "defaultConfiguration": {"level": "error"},
+        "properties": {"tags": ["security", "secrets"]},
+    },
+    "FQXP-SEC-002": {
+        "id": "FQXP-SEC-002",
+        "name": "McpForbiddenImportOrExec",
+        "shortDescription": {"text": "Forbidden import or dynamic execution call in MCP server"},
+        "fullDescription": {
+            "text": "The ForeverQuestXP MCP server must remain strictly sandboxed without network, subprocess, or dynamic code execution primitives."
+        },
+        "defaultConfiguration": {"level": "error"},
+        "properties": {"tags": ["security", "mcp", "python"]},
+    },
+    "FQXP-SEC-003": {
+        "id": "FQXP-SEC-003",
+        "name": "McpFilesystemWrite",
+        "shortDescription": {"text": "Filesystem write or mutation detected in read-only MCP server"},
+        "fullDescription": {
+            "text": "The MCP server is strictly read-only and must never open files for writing or invoke mutating Path methods."
+        },
+        "defaultConfiguration": {"level": "error"},
+        "properties": {"tags": ["security", "mcp", "read-only"]},
+    },
+    "FQXP-SEC-004": {
+        "id": "FQXP-SEC-004",
+        "name": "LuaForbiddenCall",
+        "shortDescription": {"text": "Forbidden or protected Lua call in WoW addon"},
+        "fullDescription": {
+            "text": "Dynamic Lua execution (loadstring/load/RunScript/dofile/loadfile) and protected ReloadUI() calls are banned on WoW Forever."
+        },
+        "defaultConfiguration": {"level": "error"},
+        "properties": {"tags": ["security", "lua", "wow-forever"]},
+    },
+    "FQXP-SEC-005": {
+        "id": "FQXP-SEC-005",
+        "name": "WowForeverApiPolicy",
+        "shortDescription": {"text": "WoW Forever (16001) / Midnight API or Secret Values policy issue"},
+        "fullDescription": {
+            "text": "Checks against removed/forbidden WoW Forever APIs (COMBAT_LOG_EVENT, removed tooltip hooks, GetBuildInfo >= 100000) and missing Secret Values guards."
+        },
+        "defaultConfiguration": {"level": "error"},
+        "properties": {"tags": ["security", "wow-forever", "secret-values"]},
+    },
+    "FQXP-SEC-006": {
+        "id": "FQXP-SEC-006",
+        "name": "BlizzardAddonPolicyObfuscation",
+        "shortDescription": {"text": "Potential obfuscated string.char() payload (Blizzard Add-On Policy)"},
+        "fullDescription": {
+            "text": "Blizzard UI Add-On Policy prohibits obfuscated payloads built via long string.char() sequences."
+        },
+        "defaultConfiguration": {"level": "error"},
+        "properties": {"tags": ["security", "blizzard-policy", "lua"]},
+    },
+    "FQXP-SEC-007": {
+        "id": "FQXP-SEC-007",
+        "name": "WowCombatTaintRisk",
+        "shortDescription": {"text": "WoW combat taint or SecureActionButton lockdown risk"},
+        "fullDescription": {
+            "text": "SetAttribute() calls must be guarded by InCombatLockdown(), SecureActionButtonTemplate must not parent to UI.frame, and UISpecialFrames mutations risk ESC-close taint."
+        },
+        "defaultConfiguration": {"level": "error"},
+        "properties": {"tags": ["security", "wow-taint", "lua"]},
+    },
+    "FQXP-SEC-008": {
+        "id": "FQXP-SEC-008",
+        "name": "McpServerMissing",
+        "shortDescription": {"text": "Expected MCP server source file is missing"},
+        "fullDescription": {
+            "text": "The ForeverQuestXP MCP server source file must exist at mcp_server/foreverquestxp_mcp.py."
+        },
+        "defaultConfiguration": {"level": "error"},
+        "properties": {"tags": ["security", "mcp"]},
+    },
+}
+
+_TAG_TO_RULE_ID: Dict[str, str] = {
+    "SECRET": "FQXP-SEC-001",
+    "MCP-SECURITY": "FQXP-SEC-002",
+    "MCP-READONLY": "FQXP-SEC-003",
+    "LUA-SECURITY": "FQXP-SEC-004",
+    "WOW-FOREVER": "FQXP-SEC-005",
+    "BLIZZARD-POLICY": "FQXP-SEC-006",
+    "WOW-TAINT": "FQXP-SEC-007",
+    "WOW-TAINT-ADVISORY": "FQXP-SEC-007",
+    "MCP": "FQXP-SEC-008",
+}
+
+_TAG_RE = re.compile(r"^\[([A-Z0-9_-]+)\]\s*(.*)$")
+_IN_FILE_LINE_RE = re.compile(r"\bin\s+([A-Za-z0-9_./-]+\.[A-Za-z0-9_]+):(\d+)\b")
+_AT_LINE_RE = re.compile(r"\bat line\s+(\d+)\b")
+_FILE_CALLS_RE = re.compile(r"^([A-Za-z0-9_./-]+\.lua)\s+calls\b")
+_MISSING_FILE_RE = re.compile(r"^Missing\s+([A-Za-z0-9_./-]+)")
+
+
+def parse_security_finding(raw_message: str, level: str) -> Dict[str, Any]:
+    """Extract structured rule/file/line metadata from a check_security message."""
+    tag = "SECURITY"
+    body = raw_message
+    tag_match = _TAG_RE.match(raw_message)
+    if tag_match:
+        tag = tag_match.group(1)
+        body = tag_match.group(2)
+
+    rule_id = _TAG_TO_RULE_ID.get(tag, "FQXP-SEC-005")
+    rel_file: Optional[str] = None
+    line_no: Optional[int] = None
+
+    m_fl = _IN_FILE_LINE_RE.search(body)
+    if m_fl:
+        rel_file = m_fl.group(1)
+        line_no = int(m_fl.group(2))
+    elif tag in {"MCP-SECURITY", "MCP-READONLY"}:
+        rel_file = "mcp_server/foreverquestxp_mcp.py"
+        m_line = _AT_LINE_RE.search(body)
+        line_no = int(m_line.group(1)) if m_line else 1
+    elif tag == "MCP":
+        m_miss = _MISSING_FILE_RE.search(body)
+        rel_file = m_miss.group(1) if m_miss else "mcp_server/foreverquestxp_mcp.py"
+        line_no = 1
+    else:
+        m_calls = _FILE_CALLS_RE.match(body)
+        if m_calls:
+            rel_file = m_calls.group(1)
+            line_no = 1
+        elif "Combat module" in body:
+            combat_candidate = REPO_ROOT / "Modules" / "Combat" / "HUD.lua"
+            rel_file = "Modules/Combat/HUD.lua" if combat_candidate.exists() else "ForeverQuestXP.toc"
+            line_no = 1
+
+    return {
+        "rule_id": rule_id,
+        "tag": tag,
+        "level": level,
+        "file": rel_file,
+        "line": line_no,
+        "message": raw_message,
+    }
+
+
+def build_sarif_report(errors: List[str], warnings: List[str]) -> Dict[str, Any]:
+    """Build a GitHub Code Scanning-compatible SARIF 2.1.0 document."""
+    results: List[Dict[str, Any]] = []
+    for level, items in (("error", errors), ("warning", warnings)):
+        for raw in items:
+            parsed = parse_security_finding(raw, level)
+            artifact_uri = parsed["file"] or "ForeverQuestXP.toc"
+            start_line = parsed["line"] if isinstance(parsed["line"], int) and parsed["line"] > 0 else 1
+            results.append(
+                {
+                    "ruleId": parsed["rule_id"],
+                    "level": level,
+                    "message": {"text": parsed["message"]},
+                    "locations": [
+                        {
+                            "physicalLocation": {
+                                "artifactLocation": {"uri": artifact_uri},
+                                "region": {"startLine": start_line},
+                            }
+                        }
+                    ],
+                }
+            )
+
+    return {
+        "$schema": SARIF_SCHEMA_URI,
+        "version": "2.1.0",
+        "runs": [
+            {
+                "tool": {
+                    "driver": {
+                        "name": "ForeverQuestXP Security & WoW Taint Analyzer",
+                        "informationUri": "https://github.com/capathida/ForeverQuestXP",
+                        "rules": [SARIF_RULE_DEFS[key] for key in sorted(SARIF_RULE_DEFS)],
+                    }
+                },
+                "results": results,
+            }
+        ],
+    }
+
+
+def emit_github_annotations(errors: List[str], warnings: List[str]) -> List[str]:
+    """Emit GitHub Actions workflow commands for all security findings."""
+    import gha_annotations
+
+    emitted: List[str] = []
+    for level, items in (("warning", warnings), ("error", errors)):
+        for raw in items:
+            parsed = parse_security_finding(raw, level)
+            cmd = gha_annotations.emit_annotation(
+                level,
+                parsed["message"],
+                file=parsed["file"],
+                line=parsed["line"],
+                title=f"L3 {parsed['tag']} ({parsed['rule_id']})",
+            )
+            emitted.append(cmd)
+    return emitted
+
+
 def main(argv: Optional[List[str]] = None) -> int:
+    import gha_annotations
+
     parser = argparse.ArgumentParser(description="ForeverQuestXP Level 3: Security & WoW Taint Analyzer")
     parser.add_argument("--metrics-out", type=Path, default=None, help="Optional path to write JSON metrics")
+    parser.add_argument("--sarif-out", type=Path, default=None, help="Optional path to write SARIF 2.1.0 report")
+    parser.add_argument(
+        "--github-annotations",
+        action="store_true",
+        default=None,
+        help="Emit GitHub Actions ::error/::warning annotations (auto-enabled when GITHUB_ACTIONS=true)",
+    )
+    parser.add_argument(
+        "--no-github-annotations",
+        action="store_true",
+        help="Disable GitHub Actions annotations even when GITHUB_ACTIONS=true",
+    )
     parser.add_argument(
         "--bandit-status",
         choices=("pass", "fail", "unknown"),
@@ -282,6 +506,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     for e in errors:
         print(f"  [FAIL] {e}")
 
+    use_annotations = (not args.no_github_annotations) and (
+        bool(args.github_annotations) or gha_annotations.is_github_actions()
+    )
+    if use_annotations:
+        emit_github_annotations(errors, warnings)
+
     passed = len(errors) == 0 and args.bandit_status != "fail"
     if args.metrics_out is not None:
         metrics: Dict[str, Any] = {
@@ -297,6 +527,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         }
         args.metrics_out.parent.mkdir(parents=True, exist_ok=True)
         args.metrics_out.write_text(json.dumps(metrics, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    if args.sarif_out is not None:
+        sarif = build_sarif_report(errors, warnings)
+        args.sarif_out.parent.mkdir(parents=True, exist_ok=True)
+        args.sarif_out.write_text(json.dumps(sarif, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     if errors:
         print(f"\nSecurity & Taint analysis FAILED ({len(errors)} error(s), {len(warnings)} warning(s))")

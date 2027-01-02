@@ -25,6 +25,15 @@ python3 scripts/verify/run_all.py
 
 *(Kör automatiskt L1–L5, diff-baserad Luacheck-hygien, `pytest-cov` om installerat, `.pkgmeta`/`.zip`-torrkörning samt `npx wow-secret-lint . --strict --conditional=warn` om Node.js finns installerat.)*
 
+### CI-visualisering & Code Scanning
+
+Förutom de fem verifieringsnivåerna ger CI-pipelinen direkt visuell återkoppling i Pull Requests och efter merge till `main`:
+
+- **PR-vs-`main` delta i sticky PR-kommentaren:** `verification-summary` hämtar senaste `latest.json` från `gh-pages` och visar konkreta skillnader mot `main` (`±LOC` per modul/lager i `Core/`, `Data/`, `Modules/`, `UI/`, `±ms` för MCP/Lua-benchmarks, `±antal` Luacheck-varningar och tester).
+- **Inline-annoteringar i PR-diffen (*Files changed*):** `ruff --output-format=github`, `luacheck` (via `scripts/verify/gha_annotations.py`), `scripts/verify/check_security.py` och `scripts/verify/check_architecture.py` emittar GitHub Actions-annoteringar (`::error` / `::warning`) direkt på berörd fil och rad.
+- **Per-testfallsrapporter i *Checks*-fliken:** Både `tests/lua/run_lua_tests.lua` (`--junit-xml`) och `pytest` (`--junitxml`) exporterar JUnit XML som publiceras via `dorny/test-reporter`.
+- **SARIF till *Security → Code scanning*:** Utöver CodeQL (`python`/`actions`) och Ruff Bandit SARIF i [`.github/workflows/codeql.yml`](../.github/workflows/codeql.yml) exporterar `scripts/verify/check_security.py --sarif-out` WoW Lua taint-, policy- och Secret Values-fynd i SARIF 2.1.0-format.
+
 ---
 
 ## 2. In-game-verifiering på WoW: Forever

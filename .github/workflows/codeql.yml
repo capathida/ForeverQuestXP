@@ -77,3 +77,30 @@ jobs:
         with:
           sarif_file: ruff-bandit.sarif
           category: "ruff-bandit"
+
+  wow-security-sarif:
+    name: "WoW Security & Taint SARIF"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Run WoW Security & Taint Analyzer (SARIF)
+        run: |
+          python3 scripts/verify/check_security.py --sarif-out wow-security-taint.sarif --no-github-annotations
+
+      - name: Upload WoW Security & Taint SARIF to GitHub Code Scanning
+        if: always() && hashFiles('wow-security-taint.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: wow-security-taint.sarif
+          category: "wow-security-taint"
