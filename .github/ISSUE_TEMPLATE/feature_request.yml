@@ -1,0 +1,48 @@
+name: Förbättringsförslag
+description: Föreslå en ny funktion, prestandaförbättring eller annan ändring i ForeverQuestXP.
+title: "feat: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Beskriv idén eller problemet du vill lösa — stort som smått!
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Område
+      description: Vilken del av projektet berörs?
+      options:
+        - WoW Addon — Core / Quests / Gear / Professions / Combat (Lua)
+        - WoW Addon — UI / Flikar / Pally Coach HUD
+        - MCP-server (Python)
+        - CI / Verifiering / Release-flöde
+        - Dokumentation
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem eller behov
+      description: Vad saknas eller kan bli bättre idag?
+      placeholder: Beskriv situationen i spelet, i MCP-flödet eller i utvecklingspipelinen.
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Föreslagen lösning
+      description: Hur tänker du att det borde fungera?
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Övrigt / avgränsningar
+      description: Eventuella tankar kring WoW Forever (16001), taint/Secret Values, bakåtkompatibilitet eller relaterade issues.
+    validations:
+      required: false
