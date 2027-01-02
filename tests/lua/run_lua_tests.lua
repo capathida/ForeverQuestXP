@@ -1310,6 +1310,203 @@ test("Regression (Commands.lua): /fqxp route and /fqxp loot toggles flip boolean
     assertEq(ns.globalDB.settings.lootAlert, true, "/fqxp loot flips false back to true")
 end)
 
+test("Issue #3: Strict InCombatLockdown (ADDON_ACTION_BLOCKED) check for Combat HUD, SecureActionButtons & ESC handling", function()
+    local st = wow.install({
+        level = 40,
+        classEN = "PALADIN",
+        inCombat = false,
+        inGroup = true,
+        groupMembers = 2,
+        strictCombatLockdown = true,
+    })
+    local ns = wow.loadAddon(ADDON_FILES)
+    ns.InitSavedVariables()
+    ns.Combat.knownSpells = {
+        DEVOTION = { name = "Devotion Aura", short = "Dev", color = "4cc9f0", spellID = 465 },
+        MIGHT = { name = "Blessing of Might", short = "BoM", color = "ffaa44", spellID = 19740 },
+        WISDOM = { name = "Blessing of Wisdom", short = "BoW", color = "4cc9f0", spellID = 19742 },
+        CLEANSE = { name = "Cleanse", short = "Cln", color = "55ff99", spellID = 4987 },
+    }
+    ns.Combat.Init()
+    local mainFrame = ns.UI.BuildMainFrame()
+    mainFrame:Show()
+    ns.UI.SyncEscapeKeyCapture(mainFrame)
+
+    assertEq(ns.Combat.frame:GetParent(), _G.UIParent, "Combat HUD parented directly to UIParent")
+    assertTrue(ns.Combat.frame._hasProtectedChild, "Combat HUD tracks SecureActionButtonTemplate children")
+    assertTrue(not mainFrame._hasProtectedChild, "Main UI.frame has zero protected children")
+
+    -- Start dragging out of combat, then enter combat mid-drag
+    local onDragStart = ns.Combat.frame:GetScript("OnDragStart")
+    local onDragStop = ns.Combat.frame:GetScript("OnDragStop")
+    onDragStart(ns.Combat.frame)
+    assertTrue(ns.Combat.frame._isMoving, "Combat HUD marked moving out of combat")
+
+    st.inCombat = true
+    onDragStop(ns.Combat.frame)
+    assertTrue(ns.Combat._pendingStopMoving, "OnDragStop defers StopMovingOrSizing during InCombatLockdown")
+
+    ns.Combat.OnRegenDisabled()
+    ns.Combat.SyncSecureButtons()
+    ns.Combat.SetEnabled(false)
+    ns.Combat.UpdateHUD()
+
+    -- Simulate addonCombatRestrictionsForced=1 where InCombatLockdown() stays true even on PLAYER_REGEN_ENABLED
+    ns.Combat.OnRegenEnabled()
+    assertTrue(ns.Combat._pendingStopMoving, "OnRegenEnabled keeps _pendingStopMoving deferred while InCombatLockdown is forced true")
+    assertEq(ns.Combat._pendingShowState, false, "OnRegenEnabled keeps _pendingShowState deferred while InCombatLockdown is forced true")
+
+    -- Main frame ESC handlers must not call protected SetPropagateKeyboardInput during combat
+    local onShow = mainFrame:GetScript("OnShow")
+    local onHide = mainFrame:GetScript("OnHide")
+    local onKeyDown = mainFrame:GetScript("OnKeyDown")
+    if onShow then onShow(mainFrame) end
+    if onKeyDown then onKeyDown(mainFrame, "ESCAPE") end
+    if onHide then onHide(mainFrame) end
+    assertEq(#st.blockedActions, 0, "Zero ADDON_ACTION_BLOCKED violations during combat lockdown")
+
+    -- Now exit combat lockdown and flush deferred actions
+    st.inCombat = false
+    ns.Combat.OnRegenEnabled()
+    assertTrue(not ns.Combat._pendingStopMoving, "Deferred StopMovingOrSizing flushed out of combat")
+    assertTrue(not ns.Combat.frame._isMoving, "Combat HUD no longer moving after combat ends")
+    assertEq(ns.Combat._pendingShowState, nil, "Deferred SetEnabled state flushed out of combat")
+    assertEq(ns.Combat.frame:IsShown(), false, "Deferred Hide applied cleanly out of combat")
+    assertEq(#_G.UISpecialFrames, 0, "Zero UISpecialFrames mutations")
+end)
+
+test("Issue #3: Secret auras preserve party blessings and suppress false Aura/RF/Seal alarms on cold start", function()
+    -- Scenario A: Cold start directly under addonCombatRestrictionsForced=1 (no prior selfState)
+    local stA = wow.install({
+        level = 42,
+        classEN = "PALADIN",
+        inCombat = true,
+        inGroup = true,
+        groupMembers = 2,
+        secretRestrictions = true,
+        secretIdentity = true,
+        strictCombatLockdown = true,
+    })
+    local nsA = wow.loadAddon(ADDON_FILES)
+    nsA.InitSavedVariables()
+    nsA.charDB.paladinRole = "TANK"
+    nsA.Combat.knownSpells = {
+        DEVOTION = { name = "Devotion Aura", short = "Dev", color = "4cc9f0", spellID = 465 },
+        RIGHTEOUS_FURY = { name = "Righteous Fury", short = "RF", color = "ff5555", spellID = 25780 },
+        SOR = { name = "Seal of Righteousness", short = "SoR", color = "ffd166", spellID = 21084 },
+        MIGHT = { name = "Blessing of Might", short = "BoM", color = "ffaa44", spellID = 19740 },
+        WISDOM = { name = "Blessing of Wisdom", short = "BoW", color = "4cc9f0", spellID = 19742 },
+    }
+    nsA.Combat.EvaluateGroupAndState()
+    assertTrue(nsA.Combat.selfState.buffsUnknown, "Cold-start secret auras marks selfState.buffsUnknown")
+    assertEq(nsA.Combat.selfState.missingBlessingCount, 0, "Zero false missingBlessingCount under secret auras")
+    local txtA = nsA.Combat.activeAlert and nsA.Combat.activeAlert.text or ""
+    assertTrue(not string.find(txtA, "SAKNAR RIGHTEOUS FURY", 1, true), "No false SAKNAR RIGHTEOUS FURY alarm under secret restrictions")
+    assertTrue(not string.find(txtA, "INGEN EGEN AURA", 1, true), "No false INGEN EGEN AURA alarm under secret restrictions")
+    assertTrue(not string.find(txtA, "INGEN SEAL", 1, true), "No false INGEN SEAL alarm under secret restrictions")
+    assertEq(#stA.blockedActions, 0, "Zero blocked actions on cold-start secret combat eval")
+
+    -- Scenario B: Buffed out of combat, then entering secret restrictions (e.g. addonEncounterRestrictionsForced=1)
+    local stB = wow.install({
+        level = 42,
+        classEN = "PALADIN",
+        inCombat = false,
+        inGroup = true,
+        groupMembers = 1,
+        hiTime = 200.0,
+        unitBuffs = {
+            player = {
+                { name = "Devotion Aura", duration = 0, expirationTime = 0, sourceUnit = "player", spellId = 465 },
+                { name = "Blessing of Might", duration = 300, expirationTime = 500, sourceUnit = "player", spellId = 19740 },
+            },
+            party1 = {
+                { name = "Blessing of Wisdom", duration = 300, expirationTime = 500, sourceUnit = "player", spellId = 19742 },
+            },
+        },
+    })
+    local nsB = wow.loadAddon(ADDON_FILES)
+    nsB.InitSavedVariables()
+    nsB.Combat.knownSpells = {
+        DEVOTION = { name = "Devotion Aura", short = "Dev", color = "4cc9f0", spellID = 465 },
+        MIGHT = { name = "Blessing of Might", short = "BoM", color = "ffaa44", spellID = 19740 },
+        WISDOM = { name = "Blessing of Wisdom", short = "BoW", color = "4cc9f0", spellID = 19742 },
+    }
+    nsB.Combat.Init()
+    nsB.Combat.EvaluateGroupAndState()
+    assertEq(nsB.Combat.partyRows[2].hasAssigned, true, "party1 blessing detected out of combat")
+
+    -- Enable secret auras while out of combat (simulates addonEncounterRestrictionsForced=1)
+    stB.secretRestrictions = true
+    stB.hiTime = 210.0
+    nsB.Combat.EvaluateGroupAndState()
+    nsB.Combat.UpdateHUD()
+    assertEq(nsB.Combat.partyRows[2].name, "Member_party1", "party1 name preserved under secret identity")
+    assertEq(nsB.Combat.partyRows[2].classToken, "PRIEST", "party1 classToken preserved under secret identity")
+    assertEq(nsB.Combat.partyRows[2].role, "HEAL", "party1 role preserved under secret identity")
+    assertEq(nsB.Combat.partyRows[2].hasAssigned, true, "party1 blessing preserved under secret auras")
+    assertEq(nsB.Combat.selfState.missingBlessingCount, 0, "Zero false missing blessings under secret auras")
+    local txtB = nsB.Combat.activeAlert and nsB.Combat.activeAlert.text or ""
+    assertTrue(not string.find(txtB, "grupp-blessing saknas", 1, true), "No false missing-blessing banner under secret auras")
+end)
+
+test("Issue #3: Full VERIFICATION.md Section 2B smoke checklist under all 4 restriction flags (combat, encounter, map, chat)", function()
+    local st = wow.install({
+        level = 35,
+        classEN = "PALADIN",
+        inCombat = false,
+        inGroup = true,
+        groupMembers = 2,
+        strictCombatLockdown = true,
+        itemCounts = { [6948] = 1, [4390] = 4 },
+    })
+    local ns = wow.loadAddon(ADDON_FILES)
+    ns.InitSavedVariables()
+    ns.HUD.Init()
+    ns.Combat.Init()
+    ns.UI.BuildMainFrame()
+
+    -- Flip all 4 restriction modes ON (combat, encounter, map, chat)
+    st.inCombat = true
+    st.hasTarget = true
+    st.secretRestrictions = true
+    st.secretIdentity = true
+    st.secretMap = true
+    st.secretCooldowns = true
+
+    -- 1. Open and close /fqxp
+    _G.SlashCmdList["FOREVERQUESTXP"]("")
+    assertTrue(ns.UI.frame:IsShown(), "/fqxp opens cleanly under all 4 restriction flags")
+
+    -- 2. Switch across all 9 tabs and hover tooltips
+    for tabId = 1, 9 do
+        ns.UI.SelectTab(tabId)
+        local tab = ns.UI.GetTab(tabId)
+        if tab and tab.showTooltip and ns.UI.filteredRows and ns.UI.filteredRows[1] then
+            tab.showTooltip(ns.UI.filteredRows[1])
+        end
+    end
+
+    -- 3. Update Leveling HUD (exercises GetHearthstoneInfo & GetPlayerWorldPos) + Combat HUD
+    local hs = ns.API.GetHearthstoneInfo()
+    assertTrue(hs.hasItem, "GetHearthstoneInfo survives secret item cooldowns")
+    local pos = ns.API.GetPlayerWorldPos()
+    assertTrue(pos == nil or type(pos) == "table", "GetPlayerWorldPos survives secret map restrictions")
+    ns.HUD.Update()
+    ns.Combat.EvaluateGroupAndState()
+    ns.Combat.SyncSecureButtons()
+    ns.Combat.UpdateHUD()
+
+    -- 4. Secret chat loot payload & /fqxp debug
+    ns.Gear.HandleLootMessage(wow.secretwrap("You receive loot: |cff1eff00|Hitem:9999|h[Secret Item]|h|r."))
+    _G.SlashCmdList["FOREVERQUESTXP"]("debug")
+
+    -- Close /fqxp cleanly
+    _G.SlashCmdList["FOREVERQUESTXP"]("")
+    assertTrue(not ns.UI.frame:IsShown(), "/fqxp closes cleanly under all 4 restriction flags")
+    assertEq(#st.blockedActions, 0, "Zero ADDON_ACTION_BLOCKED errors across entire VERIFICATION.md checklist")
+    assertEq(#_G.UISpecialFrames, 0, "Zero UISpecialFrames mutations across entire VERIFICATION.md checklist")
+end)
+
 if junitPath and #junitPath > 0 then
     writeJunitXml(junitPath)
 end

@@ -1,10 +1,28 @@
 -- Lightweight World of Warcraft (Forever / Lua 5.1) API mock harness for unit tests & benchmarks.
 local M = {}
 
-local function makeWidget(parent)
+local PROTECTED_METHODS = {
+    Show = true,
+    Hide = true,
+    SetShown = true,
+    SetAttribute = true,
+    SetSize = true,
+    SetWidth = true,
+    SetHeight = true,
+    ClearAllPoints = true,
+    SetPoint = true,
+    StartMoving = true,
+    StopMovingOrSizing = true,
+}
+
+local function makeWidget(parent, state, template, name)
+    local isProtected = (type(template) == "string" and string.find(template, "SecureActionButtonTemplate", 1, true) ~= nil)
     local widget = {
+        _name = name,
         _shown = false,
         _parent = parent,
+        _isProtected = isProtected,
+        _hasProtectedChild = false,
         _attrs = {},
         _scripts = {},
         _events = {},
@@ -17,36 +35,65 @@ local function makeWidget(parent)
         _points = {},
     }
 
+    if isProtected then
+        local anc = parent
+        while anc and anc ~= _G.UIParent and anc ~= _G.WorldFrame do
+            anc._hasProtectedChild = true
+            anc = anc._parent
+        end
+    end
+
+    local function checkLockdown(self, method)
+        if not state or not state.inCombat then return end
+        local blocked = (PROTECTED_METHODS[method] and (self._isProtected or self._hasProtectedChild))
+            or (method == "SetPropagateKeyboardInput")
+        if blocked then
+            state.blockedActions[#state.blockedActions + 1] = {
+                method = method,
+                name = self._name or "<anon>",
+            }
+            if state.strictCombatLockdown then
+                error("ADDON_ACTION_BLOCKED: " .. tostring(method) .. " on " .. tostring(self._name or "<anon>") .. " during InCombatLockdown", 3)
+            end
+        end
+    end
+
     local mt
     mt = {
         __index = function(self, key)
-            if key == "Show" then return function() self._shown = true end end
-            if key == "Hide" then return function() self._shown = false end end
-            if key == "IsShown" then return function() return self._shown end end
-            if key == "GetParent" then return function() return self._parent end end
-            if key == "SetShown" then return function(_, v) self._shown = not not v end end
-            if key == "SetAttribute" then return function(_, k, v) self._attrs[k] = v end end
-            if key == "GetAttribute" then return function(_, k) return self._attrs[k] end end
-            if key == "SetScript" then return function(_, ev, fn) self._scripts[ev] = fn end end
-            if key == "GetScript" then return function(_, ev) return self._scripts[ev] end end
-            if key == "RegisterEvent" then return function(_, ev) self._events[ev] = true end end
-            if key == "UnregisterEvent" then return function(_, ev) self._events[ev] = nil end end
-            if key == "SetText" then return function(_, t) self._text = tostring(t or "") end end
-            if key == "GetText" then return function() return self._text end end
-            if key == "SetSize" then return function(_, w, h) self._width = w; self._height = h end end
-            if key == "SetWidth" then return function(_, w) self._width = w end end
-            if key == "SetHeight" then return function(_, h) self._height = h end end
-            if key == "GetWidth" then return function() return self._width end end
-            if key == "GetHeight" then return function() return self._height end end
-            if key == "SetMinMaxValues" then return function(_, a, b) self._min = a; self._max = b end end
-            if key == "SetValue" then return function(_, v) self._value = v end end
-            if key == "GetValue" then return function() return self._value end end
+            if key == "Show" then return function(w) checkLockdown(w, "Show"); w._shown = true end end
+            if key == "Hide" then return function(w) checkLockdown(w, "Hide"); w._shown = false end end
+            if key == "IsShown" then return function(w) return w._shown end end
+            if key == "GetParent" then return function(w) return w._parent end end
+            if key == "SetShown" then return function(w, v) checkLockdown(w, "SetShown"); w._shown = not not v end end
+            if key == "SetAttribute" then return function(w, k, v) checkLockdown(w, "SetAttribute"); w._attrs[k] = v end end
+            if key == "GetAttribute" then return function(w, k) return w._attrs[k] end end
+            if key == "SetScript" then return function(w, ev, fn) w._scripts[ev] = fn end end
+            if key == "GetScript" then return function(w, ev) return w._scripts[ev] end end
+            if key == "RegisterEvent" then return function(w, ev) w._events[ev] = true end end
+            if key == "UnregisterEvent" then return function(w, ev) w._events[ev] = nil end end
+            if key == "SetText" then return function(w, t) w._text = tostring(t or "") end end
+            if key == "GetText" then return function(w) return w._text end end
+            if key == "SetSize" then return function(w, width, height) checkLockdown(w, "SetSize"); w._width = width; w._height = height end end
+            if key == "SetWidth" then return function(w, width) checkLockdown(w, "SetWidth"); w._width = width end end
+            if key == "SetHeight" then return function(w, height) checkLockdown(w, "SetHeight"); w._height = height end end
+            if key == "GetWidth" then return function(w) return w._width end end
+            if key == "GetHeight" then return function(w) return w._height end end
+            if key == "ClearAllPoints" then return function(w) checkLockdown(w, "ClearAllPoints"); w._points = {} end end
+            if key == "SetPoint" then return function(w, ...) checkLockdown(w, "SetPoint"); w._points[#w._points + 1] = { ... } end end
+            if key == "StartMoving" then return function(w) checkLockdown(w, "StartMoving") end end
+            if key == "StopMovingOrSizing" then return function(w) checkLockdown(w, "StopMovingOrSizing") end end
+            if key == "SetPropagateKeyboardInput" then return function(w, v) checkLockdown(w, "SetPropagateKeyboardInput"); w._propagateKey = v end end
+            if key == "EnableKeyboard" then return function(w, v) w._keyboardEnabled = v end end
+            if key == "SetMinMaxValues" then return function(w, a, b) w._min = a; w._max = b end end
+            if key == "SetValue" then return function(w, v) w._value = v end end
+            if key == "GetValue" then return function(w) return w._value end end
             if key == "GetPoint" then return function() return "CENTER", nil, "CENTER", 0, 0 end end
             if key == "GetCenter" then return function() return 500, 500 end end
             if key == "GetEffectiveScale" then return function() return 1.0 end end
             if key == "GetNumLines" then return function() return 0 end end
             if key == "CreateFontString" or key == "CreateTexture" then
-                return function() return makeWidget() end
+                return function() return makeWidget(nil, state) end
             end
             return function() return nil end
         end,
@@ -100,14 +147,18 @@ function M.install(opts)
         xp = opts.xp or 1000,
         xpMax = opts.xpMax or 20000,
         inCombat = opts.inCombat or false,
+        strictCombatLockdown = opts.strictCombatLockdown or false,
+        blockedActions = {},
         inGroup = opts.inGroup or false,
         groupMembers = opts.groupMembers or 0,
         secretRestrictions = opts.secretRestrictions or false,
         secretAuras = opts.secretAuras or false,
         secretCooldowns = opts.secretCooldowns or false,
         secretIdentity = opts.secretIdentity or false,
+        secretMap = opts.secretMap or false,
         secretAuraMode = opts.secretAuraMode or "error", -- "error" | "table"
         unitBuffs = opts.unitBuffs or {},
+        itemCounts = opts.itemCounts or {},
         mapID = opts.mapID or 1429,
         posX = opts.posX or 0.5,
         posY = opts.posY or 0.5,
@@ -135,10 +186,10 @@ function M.install(opts)
     _G.SlashCmdList = {}
     _G.UISpecialFrames = {}
     _G.BackdropTemplateMixin = {}
-    _G.UIParent = makeWidget()
-    _G.WorldFrame = makeWidget()
-    _G.Minimap = makeWidget()
-    _G.GameTooltip = makeWidget()
+    _G.UIParent = makeWidget(nil, state, nil, "UIParent")
+    _G.WorldFrame = makeWidget(nil, state, nil, "WorldFrame")
+    _G.Minimap = makeWidget(nil, state, nil, "Minimap")
+    _G.GameTooltip = makeWidget(nil, state, nil, "GameTooltip")
     _G.BOOKTYPE_SPELL = "spell"
     _G.NUM_BAG_SLOTS = 4
     _G.WOW_PROJECT_MAINLINE = 1
@@ -160,8 +211,8 @@ function M.install(opts)
         end,
     }
 
-    _G.CreateFrame = function(_, _, parent)
-        return makeWidget(parent)
+    _G.CreateFrame = function(_, name, parent, template)
+        return makeWidget(parent, state, template, name)
     end
 
     _G.GetBuildInfo = function()
@@ -235,7 +286,7 @@ function M.install(opts)
     _G.GetNumQuestLogEntries = function() return 0, 0 end
     _G.GetQuestsCompleted = function() return {} end
     _G.IsQuestFlaggedCompleted = function() return false end
-    _G.GetItemCount = function() return 0 end
+    _G.GetItemCount = function(itemID) return state.itemCounts[itemID] or 0 end
     _G.GetContainerNumSlots = function() return 0 end
     _G.GetInventoryItemLink = function() return nil end
     _G.GetNumSkillLines = function() return 0 end
@@ -296,12 +347,16 @@ function M.install(opts)
     }
 
     _G.C_Map = {
-        GetBestMapForUnit = function() return state.mapID end,
+        GetBestMapForUnit = function()
+            return state.secretMapID and makeSecret(state.mapID) or state.mapID
+        end,
         GetPlayerMapPosition = function()
+            local px = state.secretMap and makeSecret(state.posX) or state.posX
+            local py = state.secretMap and makeSecret(state.posY) or state.posY
             return {
-                GetXY = function() return state.posX, state.posY end,
-                x = state.posX,
-                y = state.posY,
+                GetXY = function() return px, py end,
+                x = px,
+                y = py,
             }
         end,
         GetMapInfo = function(id)
@@ -330,6 +385,12 @@ function M.install(opts)
         GetContainerNumSlots = function() return 0 end,
         GetContainerItemInfo = function() return nil end,
         GetContainerItemLink = function() return nil end,
+        GetItemCooldown = function()
+            if state.secretCooldowns or state.secretRestrictions then
+                return makeSecret(state.hiTime - 5), makeSecret(1800), 1
+            end
+            return 0, 0, 1
+        end,
     }
 
     _G.C_AddOns = {
