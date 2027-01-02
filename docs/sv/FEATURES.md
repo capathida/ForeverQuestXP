@@ -1,3 +1,5 @@
+🌐 **Språk:** [English](../en/FEATURES.md) | **Svenska**
+
 # Funktioner i ForeverQuestXP (v0.17.1)
 
 ForeverQuestXP är ett komplett leveling-, gear-, yrkes- och Paladin-stridsaddon byggt för **World of Warcraft: Forever** (`Interface: 16001`), med valfritt stöd för **QuestieDB** för fullständig quest-, kedje- och belöningsanalys.
@@ -100,5 +102,6 @@ En flyttbar stridskort-HUD byggd för Paladins — helt **taint-fri i strid** ta
 
 ## Se även
 
-- [Kommandoreferens (`docs/COMMANDS.md`)](COMMANDS.md)
-- [MCP-server & AI-integration (`docs/MCP_SETUP.md`)](MCP_SETUP.md)
+- [Kommandoreferens (`docs/sv/COMMANDS.md`)](COMMANDS.md)
+- [MCP-server & AI-integration (`docs/sv/MCP_SETUP.md`)](MCP_SETUP.md)
+- [Arkitektur & Domänkarta (`docs/ARCHITECTURE.md` — engelska)](../ARCHITECTURE.md)

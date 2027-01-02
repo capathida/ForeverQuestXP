@@ -1,53 +1,53 @@
-# Automatisk Versionshantering & Release (SemVer)
+# Automatic Versioning & Release (SemVer)
 
-ForeverQuestXP uppdaterar versionsnumret automatiskt enligt [Semantic Versioning (`MAJOR.MINOR.PATCH`)](https://semver.org/) vid varje relevant Pull Request som mergas till `main`.
+ForeverQuestXP automatically bumps its version according to [Semantic Versioning (`MAJOR.MINOR.PATCH`)](https://semver.org/) whenever a relevant Pull Request is merged to `main`.
 
 ---
 
-## 1. Hur `major`, `minor` och `patch` avgörs per PR
+## 1. How `major`, `minor`, and `patch` Are Determined per PR
 
-Versionsbumpen beräknas i prioritetsordning från **PR-labels** (explicit override) och därefter **Conventional Commits** i PR-titel, PR-beskrivning och commit-meddelanden:
+The version bump is computed in priority order from **PR labels** (explicit override) and then **Conventional Commits** in the PR title, PR description, and commit messages:
 
-| Nivå | Resultat (exempel från `0.16.1`) | PR-titel (Conventional Commits) | Override-label |
+| Level | Result (example from `0.16.1`) | PR Title (Conventional Commits) | Override Label |
 | :--- | :--- | :--- | :--- |
-| **Major** | `1.0.0` | `feat!: ...`, `fix(scope)!: ...` eller `BREAKING CHANGE:` / `BREAKING-CHANGE:` i PR-text eller commit | `bump:major` |
-| **Minor** | `0.17.0` | `feat: ...` eller `feat(scope): ...` | `bump:minor` |
+| **Major** | `1.0.0` | `feat!: ...`, `fix(scope)!: ...`, or `BREAKING CHANGE:` / `BREAKING-CHANGE:` in PR body or commit | `bump:major` |
+| **Minor** | `0.17.0` | `feat: ...` or `feat(scope): ...` | `bump:minor` |
 | **Patch** | `0.16.2` | `fix:`, `perf:`, `refactor:`, `revert:` | `bump:patch` |
-| **Ingen bump** | oförändrad | `docs:`, `ci:`, `chore:`, `test:`, `style:`, `build:` (eller okänt format utan label) | `bump:none` |
+| **No bump** | unchanged | `docs:`, `ci:`, `chore:`, `test:`, `style:`, `build:` (or non-conventional without label) | `bump:none` |
 
-> **Tips:** `bump:none` vinner alltid om den sätts, även om PR-titeln innehåller `feat:` eller `!:`. Om flera bump-labels (`bump:patch` + `bump:minor`) råkar sitta samtidigt väljs den högsta nivån (`major > minor > patch`).
-
----
-
-## 2. Så fungerar flödet från PR till Release
-
-1. **Förhandsvisning på öppen PR ([`version-preview.yml`](../.github/workflows/version-preview.yml)):**
-   - Så fort en PR öppnas, döps om eller får nya labels/commits kommenterar botten automatiskt vilken version PR:n kommer att ge vid merge (`v0.16.1 → v0.16.2`) och varför.
-2. **Automatisk version-bump & publicering efter merge ([`version-bump.yml`](../.github/workflows/version-bump.yml)):**
-   - När PR:n mergas till `main` räknar `scripts/versioning/bump_version.py` ut nästa SemVer, uppdaterar alla synkade filer (`ForeverQuestXP.toc`, `Core/Init.lua`, `mcp_server/foreverquestxp_mcp.py`, `README.md`, `docs/FEATURES.md` och `CHANGELOG.md`) och validerar med `scripts/verify/check_architecture.py`.
-   - **Läge 1 — Direkt commit till `main` (ingen separat Release-PR):** Om secret `RELEASE_BOT_TOKEN` är satt *och* rulesetet `Protect main` har bypass aktiverat (t.ex. *Repository admin* eller en GitHub App) pushas release-commiten `chore(release): vX.Y.Z` direkt till `main`, git-tagg `vX.Y.Z` + GitHub Release skapas omedelbart och `Multi-Level Verification` + `CodeQL` + `gh-pages`-dashboard triggas automatiskt.
-   - **Läge 2 — Automatisk Release-PR med Auto-Merge (fallback):** Om `Protect main` inte har bypass aktiverat faller workflowet automatiskt tillbaka till att öppna/uppdatera en Release-PR på `chore/release-auto-bump` med `RELEASE_BOT_TOKEN`, köra `Multi-Level Verification` (`pull_request`), auto-merga via GitHub Auto-Merge och sedan publicera git-tagg `vX.Y.Z` + GitHub Release + `gh-pages`-dashboard.
+> **Tip:** `bump:none` always wins if set, even when the PR title contains `feat:` or `!:`. If multiple bump labels (`bump:patch` + `bump:minor`) are present simultaneously, the highest level wins (`major > minor > patch`).
 
 ---
 
-## 3. Manuell bump (GitHub Actions eller lokalt)
+## 2. How the PR-to-Release Flow Works
 
-- **Via GitHub UI:** Gå till **Actions → Automatic Version Bump & Release → Run workflow**, välj `patch`, `minor` eller `major` och ange anledning.
-- **Lokalt via CLI:**
+1. **Preview on open PRs ([`version-preview.yml`](../.github/workflows/version-preview.yml)):**
+   - Whenever a PR is opened, renamed, labeled, or updated with new commits, the bot posts/updates a sticky comment showing the planned version bump on merge (`v0.16.1 → v0.16.2`) and why.
+2. **Automatic version bump & publishing after merge ([`version-bump.yml`](../.github/workflows/version-bump.yml)):**
+   - Once merged to `main`, `scripts/versioning/bump_version.py` calculates the next SemVer, updates all synchronized files (`ForeverQuestXP.toc`, `Core/Init.lua`, `mcp_server/foreverquestxp_mcp.py`, `README.md`, `README.sv.md`, `docs/en/FEATURES.md`, `docs/sv/FEATURES.md`, and `CHANGELOG.md`), and validates them via `scripts/verify/check_architecture.py`.
+   - **Mode 1 — Direct commit to `main` (no separate Release PR):** When the `RELEASE_BOT_TOKEN` secret is configured *and* the `Protect main` ruleset grants bypass (e.g. *Repository admin* or a GitHub App), `chore(release): vX.Y.Z` is pushed directly to `main`, git tag `vX.Y.Z` + GitHub Release are created immediately, and `Multi-Level Verification` + `CodeQL` + the `gh-pages` dashboard trigger automatically.
+   - **Mode 2 — Automated Release PR with Auto-Merge (fallback):** If `Protect main` does not grant bypass, the workflow automatically falls back to opening/updating a Release PR on `chore/release-auto-bump` with `RELEASE_BOT_TOKEN`, running `Multi-Level Verification` (`pull_request`), auto-merging via GitHub Auto-Merge, and publishing git tag `vX.Y.Z` + GitHub Release + `gh-pages` dashboard.
+
+---
+
+## 3. Manual Bump (GitHub Actions or Local CLI)
+
+- **Via GitHub UI:** Go to **Actions → Automatic Version Bump & Release → Run workflow**, choose `patch`, `minor`, or `major`, and provide a reason.
+- **Locally via CLI:**
   ```bash
-  python3 scripts/versioning/bump_version.py bump patch --reason "Beskrivning av ändringen"
+  python3 scripts/versioning/bump_version.py bump patch --reason "Description of the change"
   ```
 
 ---
 
-## 4. Repoinställningar & `RELEASE_BOT_TOKEN` för 100% helautomatiskt flöde
+## 4. Repository Settings & `RELEASE_BOT_TOKEN` for Full Automation
 
-GitHubs standard-`GITHUB_TOKEN` har en inbyggd anti-rekursionsspärr (PR:er/merges gjorda av `GITHUB_TOKEN` hamnar i `action_required` och triggar inte efterföljande `push`/`pull_request`-flöden). För helt handfri körning:
+GitHub's default `GITHUB_TOKEN` has a built-in anti-recursion guard (PRs/merges performed by `GITHUB_TOKEN` do not trigger downstream `push`/`pull_request` workflows). For fully hands-free operation:
 
-1. **Skapa en Fine-Grained PAT** (under GitHub → *Settings → Developer settings → Personal access tokens → Fine-grained tokens*) begränsad till enbart repot `capathida/ForeverQuestXP` med:
+1. **Create a Fine-Grained PAT** (under GitHub → *Settings → Developer settings → Personal access tokens → Fine-grained tokens*) scoped exclusively to `capathida/ForeverQuestXP` with:
    - **Contents:** Read and write
    - **Pull requests:** Read and write
    - **Workflows:** Read and write
-2. **Lägg in tokenen som repo-secret:** **Settings → Secrets and variables → Actions → New repository secret** med namnet **`RELEASE_BOT_TOKEN`**.
-3. **Valfritt — slippa separata Release-PR:er helt:** Under **Settings → Rules → Rulesets → `Protect main` → Bypass list**, lägg till **Repository admin** (eller din Release GitHub App). Då pushas `chore(release): vX.Y.Z` direkt till `main` utan extra PR:er (med automatisk fallback till Release-PR om bypass stängs av).
-4. **För Release-PR-läget (utan bypass):** Kontrollera att **Settings → General → Pull Requests → Allow auto-merge** är aktiverat.
+2. **Add the token as a repository secret:** **Settings → Secrets and variables → Actions → New repository secret** named **`RELEASE_BOT_TOKEN`**.
+3. **Optional — avoid separate Release PRs completely:** Under **Settings → Rules → Rulesets → `Protect main` → Bypass list**, add **Repository admin** (or your Release GitHub App). Releases (`chore(release): vX.Y.Z`) will then push directly to `main` with automatic fallback to Release PR mode if bypass is ever removed.
+4. **For Release PR mode (without bypass):** Ensure **Settings → General → Pull Requests → Allow auto-merge** is enabled.

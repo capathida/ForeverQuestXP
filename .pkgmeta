@@ -10,5 +10,6 @@ ignore:
   - mcp_server
   - pyproject.toml
   - README.md
+  - README.sv.md
   - scripts
   - tests

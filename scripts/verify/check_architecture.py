@@ -9,9 +9,10 @@ Verifies:
 3. deploy.ps1 synchronization: every file in .toc (+ .toc itself) is deployed; warns if
    non-addon files (like README.md, see #20) are still included.
 4. Version consistency across ForeverQuestXP.toc, Core/Init.lua, mcp_server/foreverquestxp_mcp.py,
-   README.md, and docs/FEATURES.md.
+   README.md, README.sv.md, docs/en/FEATURES.md, and docs/sv/FEATURES.md.
 5. Module size budgets (aligned with modularization completed in #2: <=1000 warn / 1500 max).
-6. Internal markdown link integrity across README.md and docs/*.md.
+6. Internal markdown link integrity across README*.md, CHANGELOG.md, and docs/**/*.md, plus
+   EN/SV file parity between docs/en/ and docs/sv/.
 """
 
 from __future__ import annotations
@@ -31,7 +32,10 @@ TOC_FILE = toc_utils.TOC_FILE
 DEPLOY_FILE = REPO_ROOT / "deploy.ps1"
 MCP_FILE = REPO_ROOT / "mcp_server" / "foreverquestxp_mcp.py"
 README_FILE = REPO_ROOT / "README.md"
-FEATURES_FILE = REPO_ROOT / "docs" / "FEATURES.md"
+README_SV_FILE = REPO_ROOT / "README.sv.md"
+FEATURES_EN_FILE = REPO_ROOT / "docs" / "en" / "FEATURES.md"
+FEATURES_SV_FILE = REPO_ROOT / "docs" / "sv" / "FEATURES.md"
+LEGACY_FEATURES_FILE = REPO_ROOT / "docs" / "FEATURES.md"
 CHANGELOG_FILE = REPO_ROOT / "CHANGELOG.md"
 
 WARN_LOC_THRESHOLD = 1000
@@ -186,6 +190,9 @@ def _extract_version(path: Optional[Path], pattern: str) -> Optional[str]:
     return m.group(1) if m else None
 
 
+FEATURES_VERSION_RE = r"(?:Features in|Funktioner i) ForeverQuestXP \(v([0-9]+\.[0-9]+\.[0-9]+)\)"
+
+
 def check_version_consistency(meta: Dict[str, str], errors: List[str], warnings: List[str]) -> Optional[str]:
     toc_ver = meta.get("Version")
     core_file = toc_utils.find_core_version_file(REPO_ROOT)
@@ -193,14 +200,24 @@ def check_version_consistency(meta: Dict[str, str], errors: List[str], warnings:
     core_ver = _extract_version(core_file, r'ns\.VERSION\s*=\s*"([^"]+)"')
     mcp_ver = _extract_version(MCP_FILE, r'SERVER_VERSION\s*=\s*"([^"]+)"')
     readme_ver = _extract_version(README_FILE, r"Version-v([0-9]+\.[0-9]+\.[0-9]+)")
-    features_ver = _extract_version(FEATURES_FILE, r"Funktioner i ForeverQuestXP \(v([0-9]+\.[0-9]+\.[0-9]+)\)")
 
     versions: Dict[str, Optional[str]] = {
         core_label: core_ver,
         "mcp_server/foreverquestxp_mcp.py": mcp_ver,
         "README.md": readme_ver,
-        "docs/FEATURES.md": features_ver,
     }
+    if README_SV_FILE.exists():
+        versions["README.sv.md"] = _extract_version(README_SV_FILE, r"Version-v([0-9]+\.[0-9]+\.[0-9]+)")
+
+    if FEATURES_EN_FILE.exists() or FEATURES_SV_FILE.exists():
+        versions["docs/en/FEATURES.md"] = _extract_version(FEATURES_EN_FILE, FEATURES_VERSION_RE)
+        versions["docs/sv/FEATURES.md"] = _extract_version(FEATURES_SV_FILE, FEATURES_VERSION_RE)
+    elif LEGACY_FEATURES_FILE.exists():
+        versions["docs/FEATURES.md"] = _extract_version(LEGACY_FEATURES_FILE, FEATURES_VERSION_RE)
+    else:
+        versions["docs/en/FEATURES.md"] = None
+        versions["docs/sv/FEATURES.md"] = None
+
     # Allow BigWigsMods packager placeholder in .toc (see #1)
     if toc_ver and toc_ver != "@project-version@":
         versions["ForeverQuestXP.toc"] = toc_ver
@@ -215,11 +232,45 @@ def check_version_consistency(meta: Dict[str, str], errors: List[str], warnings:
     if len(present) > 1:
         errors.append(f"[VERSION] Version mismatch across repository files: {versions}")
 
-    return core_ver or toc_ver or mcp_ver or readme_ver or features_ver
+    return core_ver or toc_ver or mcp_ver or readme_ver or next(iter(present), None)
 
 
-def check_markdown_links(errors: List[str]) -> int:
-    md_files = [README_FILE] + ([CHANGELOG_FILE] if CHANGELOG_FILE.exists() else []) + sorted((REPO_ROOT / "docs").glob("*.md"))
+def check_bilingual_docs_parity(errors: List[str], repo_root: Path = REPO_ROOT) -> int:
+    """Verify EN/SV file parity between root READMEs and docs/en/ vs docs/sv/."""
+    readme_en = repo_root / "README.md"
+    readme_sv = repo_root / "README.sv.md"
+    docs_en = repo_root / "docs" / "en"
+    docs_sv = repo_root / "docs" / "sv"
+
+    checked_pairs = 0
+    if readme_en.exists() and not readme_sv.exists():
+        errors.append("[DOCS-PARITY] Missing Swedish companion README: expected README.sv.md")
+    elif readme_sv.exists() and not readme_en.exists():
+        errors.append("[DOCS-PARITY] Missing English primary README: expected README.md")
+    elif readme_en.exists() and readme_sv.exists():
+        checked_pairs += 1
+
+    if not docs_en.exists() and not docs_sv.exists():
+        return checked_pairs
+
+    en_files = {p.name for p in docs_en.glob("*.md")} if docs_en.exists() else set()
+    sv_files = {p.name for p in docs_sv.glob("*.md")} if docs_sv.exists() else set()
+
+    for name in sorted(en_files - sv_files):
+        errors.append(f"[DOCS-PARITY] Missing Swedish companion doc for docs/en/{name}: expected docs/sv/{name}")
+    for name in sorted(sv_files - en_files):
+        errors.append(f"[DOCS-PARITY] Missing English primary doc for docs/sv/{name}: expected docs/en/{name}")
+
+    checked_pairs += len(en_files & sv_files)
+    return checked_pairs
+
+
+def check_markdown_links(errors: List[str], repo_root: Path = REPO_ROOT) -> int:
+    root_readmes = sorted(repo_root.glob("README*.md"))
+    changelog = repo_root / "CHANGELOG.md"
+    docs_dir = repo_root / "docs"
+    doc_files = sorted(docs_dir.rglob("*.md")) if docs_dir.exists() else []
+    md_files = root_readmes + ([changelog] if changelog.exists() else []) + doc_files
     link_pat = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
     img_pat = re.compile(r'<img\s+[^>]*src="([^"]+)"')
     checked = 0
@@ -244,7 +295,7 @@ def check_markdown_links(errors: List[str]) -> int:
             checked += 1
             resolved = (md.parent / target).resolve()
             if not resolved.exists():
-                rel_md = md.relative_to(REPO_ROOT).as_posix()
+                rel_md = md.relative_to(repo_root).as_posix()
                 line_no = text_no_comments.count("\n", 0, match.start()) + 1
                 errors.append(f"[DOCS-LINK] Broken relative link '{raw_target}' in {rel_md}:{line_no}")
     return checked
@@ -255,6 +306,7 @@ _ARCH_IN_FILE_LINE_RE = re.compile(r"\bin\s+([A-Za-z0-9_./-]+\.[A-Za-z0-9_]+):(\
 _ARCH_LEADING_LUA_RE = re.compile(r"^([A-Za-z0-9_./-]+\.lua)\b")
 _ARCH_TRAILING_FILE_RE = re.compile(r":\s*([A-Za-z0-9_./-]+\.[A-Za-z0-9_]+)\s*$")
 _ARCH_FROM_FILE_RE = re.compile(r"\bfrom\s+([A-Za-z0-9_./-]+\.[A-Za-z0-9_]+)\s*$")
+_ARCH_FOR_FILE_RE = re.compile(r"\bfor\s+([A-Za-z0-9_./-]+\.[A-Za-z0-9_]+)")
 
 
 def parse_architecture_finding(raw_message: str, level: str) -> Dict[str, Any]:
@@ -273,6 +325,9 @@ def parse_architecture_finding(raw_message: str, level: str) -> Dict[str, Any]:
     if m_fl:
         rel_file = m_fl.group(1)
         line_no = int(m_fl.group(2))
+    elif tag == "DOCS-PARITY":
+        m_for = _ARCH_FOR_FILE_RE.search(body)
+        rel_file = m_for.group(1) if m_for else "README.md"
     elif tag in {"SIZE", "NAMESPACE"}:
         m_lua = _ARCH_LEADING_LUA_RE.match(body)
         rel_file = m_lua.group(1) if m_lua else "ForeverQuestXP.toc"
@@ -341,6 +396,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     meta, toc_files, modules = check_toc_and_namespaces(errors, warnings)
     check_deploy_sync(toc_files, errors, warnings)
     detected_version = check_version_consistency(meta, errors, warnings)
+    bilingual_pairs = check_bilingual_docs_parity(errors)
+    print(f"  [INFO] Verified {bilingual_pairs} bilingual EN/SV doc pair(s)")
     links_checked = check_markdown_links(errors)
     print(f"  [INFO] Verified {links_checked} internal Markdown/image links")
 

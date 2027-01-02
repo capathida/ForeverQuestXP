@@ -1,17 +1,17 @@
-# Skärmdumpar & Media (`docs/images/`)
+# Screenshots & Media (`docs/images/`)
 
-Den här mappen håller bilder och GIF-animationer som visas i projektets [`README.md`](../../README.md) och dokumentation.
+This directory holds shared images and GIF animations used across both the English [`README.md`](../../README.md) and Swedish [`README.sv.md`](../../README.sv.md) as well as documentation under `docs/en/` and `docs/sv/`.
 
-## Planerade filer
+## Planned Assets
 
-| Filnamn | Status | Användning | Rekommenderat motiv |
+| Filename | Status | Usage | Recommended Content |
 | :--- | :--- | :--- | :--- |
-| `hero.jpg` | Klar | Huvudbild i `README.md` (`width="850"`) | Hero-banner för ForeverQuestXP i World of Warcraft: Forever |
-| `tab-active.png` | Planerad | Förhandsvisning i `README.md` | Flik **2. Aktiva** med kluster ("Gör ihop"), XP-decay-varning och 40-quest-logg-rådgivare (`[Släng?]`) |
-| `pally-hud.gif` | Planerad | Förhandsvisning i `README.md` | Kort klipp på **Pally Coach HUD** i aktion (rollbyte `RET`/`TANK`/`HEAL`, Seal/FSR-mätare & 1-klicks Blessings) |
-| `tab-gear-prof.png` | Planerad | Förhandsvisning i dokumentationen | Flik **6. Gear** (AH-skanner / 1-klicks bag-uppgradering) eller Flik **7. Yrken** (Levla NU-plan & Spara/Sälj) |
+| `hero.jpg` | Done | Main banner in `README.md` / `README.sv.md` (`width="850"`) | Hero banner for ForeverQuestXP in World of Warcraft: Forever |
+| `tab-active.png` | Planned | Preview in `README*.md` | Tab **2. Active** showing clusters ("Do Together"), XP-decay warning, and 40-quest-log advisor (`[Släng?]`) |
+| `pally-hud.gif` | Planned | Preview in `README*.md` | Short clip of **Pally Coach HUD** in action (`RET`/`TANK`/`HEAL` swap, Seal/FSR timer bar & 1-click Blessings) |
+| `tab-gear-prof.png` | Planned | Documentation preview | Tab **6. Gear** (AH scanner / 1-click bag upgrade) or Tab **7. Professions** (Level-NOW plan & Keep/Sell) |
 
-## Tips vid inspelning
+## Recording Tips
 
-- Använd `PNG` för skarpa UI-bilder och en kort, komprimerad `GIF` (t.ex. 5–10 sekunder, 720p eller beskuren på HUD:en) för `pally-hud.gif`.
-- Se till att inga känsliga chattmeddelanden eller BattleTag-uppgifter syns i bild.
+- Use `PNG` for crisp UI screenshots and a short, compressed `GIF` (e.g. 5–10 seconds, 720p or cropped to the HUD) for `pally-hud.gif`.
+- Make sure no private chat messages or BattleTag details are visible in captures.

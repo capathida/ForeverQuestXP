@@ -131,8 +131,8 @@ def _extract_breaking_notes(texts: Sequence[str]) -> List[str]:
             note = match.group(1).strip()
             if note and note not in notes:
                 notes.append(note)
-            elif not note and "Breaking change markerad i PR/commit" not in notes:
-                notes.append("Breaking change markerad i PR/commit")
+            elif not note and "Breaking change marked in PR/commit" not in notes:
+                notes.append("Breaking change marked in PR/commit")
     return notes
 
 
@@ -176,7 +176,7 @@ def determine_bump(
     if skip_hits:
         return BumpDecision(
             level="none",
-            reason=f"Versionsbump hoppas över via PR-label `{skip_hits[0]}`",
+            reason=f"Version bump skipped via PR label `{skip_hits[0]}`",
             source="label",
             conventional_type=ctype,
             scope=scope,
@@ -198,7 +198,7 @@ def determine_bump(
         chosen_level, chosen_label = label_levels[0]
         return BumpDecision(
             level=chosen_level,
-            reason=f"Override via PR-label `{chosen_label}`",
+            reason=f"Override via PR label `{chosen_label}`",
             source="label",
             conventional_type=ctype,
             scope=scope,
@@ -211,7 +211,7 @@ def determine_bump(
         prefix = f"{ctype}({scope})!" if scope else f"{ctype}!"
         return BumpDecision(
             level="major",
-            reason=f"Breaking change markerad i PR-titel (`{prefix}:`)",
+            reason=f"Breaking change marked in PR title (`{prefix}:`)",
             source="conventional-title",
             conventional_type=ctype,
             scope=scope,
@@ -222,7 +222,7 @@ def determine_bump(
     if breaking_notes:
         return BumpDecision(
             level="major",
-            reason="Breaking change hittad via `BREAKING CHANGE:` i PR-beskrivning eller commit",
+            reason="Breaking change detected via `BREAKING CHANGE:` in PR description or commit",
             source="breaking-footer",
             conventional_type=ctype,
             scope=scope,
@@ -236,7 +236,7 @@ def determine_bump(
         if ctype in MINOR_TYPES:
             return BumpDecision(
                 level="minor",
-                reason=f"Ny funktion enligt Conventional Commit (`{prefix}:`)",
+                reason=f"New feature per Conventional Commit (`{prefix}:`)",
                 source="conventional-title",
                 conventional_type=ctype,
                 scope=scope,
@@ -245,7 +245,7 @@ def determine_bump(
         if ctype in PATCH_TYPES:
             return BumpDecision(
                 level="patch",
-                reason=f"Buggfix/förbättring enligt Conventional Commit (`{prefix}:`)",
+                reason=f"Bug fix / improvement per Conventional Commit (`{prefix}:`)",
                 source="conventional-title",
                 conventional_type=ctype,
                 scope=scope,
@@ -254,7 +254,7 @@ def determine_bump(
         if ctype in NONE_TYPES:
             return BumpDecision(
                 level="none",
-                reason=f"Ingen release-bump för `{prefix}:` (sätt en `bump:*`-label om versionen ändå ska uppdateras)",
+                reason=f"No release bump for `{prefix}:` (add a `bump:*` label to override)",
                 source="conventional-title",
                 conventional_type=ctype,
                 scope=scope,
@@ -274,13 +274,13 @@ def determine_bump(
         c_type, c_scope, c_bang, _ = parsed
         if c_bang:
             candidate = "major"
-            c_reason = f"Breaking change i commit (`{c_type}!:`)"
+            c_reason = f"Breaking change in commit (`{c_type}!:`)"
         elif c_type in MINOR_TYPES:
             candidate = "minor"
-            c_reason = f"Commit med ny funktion (`{c_type}:`)"
+            c_reason = f"Commit adding a new feature (`{c_type}:`)"
         elif c_type in PATCH_TYPES:
             candidate = "patch"
-            c_reason = f"Commit med fix/förbättring (`{c_type}:`)"
+            c_reason = f"Commit with fix/improvement (`{c_type}:`)"
         else:
             candidate = "none"
             c_reason = ""
@@ -304,8 +304,8 @@ def determine_bump(
     return BumpDecision(
         level="none",
         reason=(
-            "PR-titeln följer inte Conventional Commits (`feat:`, `fix:`, `feat!:`) och saknar `bump:*`-label — "
-            "ingen automatisk versionsbump."
+            "PR title does not follow Conventional Commits (`feat:`, `fix:`, `feat!:`) and has no `bump:*` label — "
+            "no automatic version bump."
         ),
         source="fallback",
         conventional_type=ctype,
@@ -370,34 +370,34 @@ def apply_version_update(repo_root: Path, new_version: str) -> List[str]:
     if _replace_once(mcp_path, r'(SERVER_VERSION\s*=\s*")[^"]+(")', rf"\g<1>{new_version}\g<2>"):
         changed.append("mcp_server/foreverquestxp_mcp.py")
 
-    readme_path = repo_root / "README.md"
-    if _replace_once(readme_path, r"(Version-v)[0-9]+\.[0-9]+\.[0-9]+", rf"\g<1>{new_version}"):
-        changed.append("README.md")
+    for readme_rel in ("README.md", "README.sv.md"):
+        readme_path = repo_root / readme_rel
+        if readme_path.exists():
+            if _replace_once(readme_path, r"(Version-v)[0-9]+\.[0-9]+\.[0-9]+", rf"\g<1>{new_version}"):
+                changed.append(readme_rel)
 
-    features_path = repo_root / "docs" / "FEATURES.md"
-    if features_path.exists():
-        if _replace_once(
-            features_path,
-            r"(Funktioner i ForeverQuestXP \(v)[0-9]+\.[0-9]+\.[0-9]+(\))",
-            rf"\g<1>{new_version}\g<2>",
-        ):
-            changed.append("docs/FEATURES.md")
+    features_pattern = r"((?:Features in|Funktioner i) ForeverQuestXP \(v)[0-9]+\.[0-9]+\.[0-9]+(\))"
+    for features_rel in ("docs/en/FEATURES.md", "docs/sv/FEATURES.md", "docs/FEATURES.md"):
+        features_path = repo_root / features_rel
+        if features_path.exists():
+            if _replace_once(features_path, features_pattern, rf"\g<1>{new_version}\g<2>"):
+                changed.append(features_rel)
 
     return changed
 
 
 def _category_for_entry(entry: ChangeEntry) -> str:
     if entry.level == "major":
-        return "Större ändringar (Breaking)"
+        return "Breaking Changes"
     if entry.level == "minor" or entry.conventional_type == "feat":
-        return "Tillagt"
+        return "Added"
     if entry.conventional_type == "fix":
-        return "Fixat"
+        return "Fixed"
     if entry.conventional_type in {"perf", "refactor"}:
-        return "Prestanda & Refaktorering"
+        return "Performance & Refactoring"
     if entry.conventional_type == "revert":
-        return "Återställt"
-    return "Ändrat"
+        return "Reverted"
+    return "Changed"
 
 
 def format_changelog_section(
@@ -408,12 +408,12 @@ def format_changelog_section(
 ) -> str:
     """Format a Keep a Changelog Markdown section for a single version."""
     category_order = [
-        "Större ändringar (Breaking)",
-        "Tillagt",
-        "Fixat",
-        "Prestanda & Refaktorering",
-        "Återställt",
-        "Ändrat",
+        "Breaking Changes",
+        "Added",
+        "Fixed",
+        "Performance & Refactoring",
+        "Reverted",
+        "Changed",
     ]
     grouped: Dict[str, List[str]] = {}
     for entry in entries:
@@ -423,7 +423,7 @@ def format_changelog_section(
         bullet = f"- {scope_prefix}{entry.summary}{pr_suffix}"
         grouped.setdefault(cat, []).append(bullet)
         for note in entry.breaking_notes:
-            grouped.setdefault("Större ändringar (Breaking)", []).append(f"- ⚠️ {note}{pr_suffix}")
+            grouped.setdefault("Breaking Changes", []).append(f"- ⚠️ {note}{pr_suffix}")
 
     lines: List[str] = [f"## [{new_version}] - {release_date}", ""]
     for cat in category_order:
@@ -455,8 +455,8 @@ def update_changelog(
     if not changelog_path.exists():
         content = (
             "# Changelog\n\n"
-            "Alla nämnvärda ändringar i **ForeverQuestXP** dokumenteras i den här filen.\n\n"
-            "Formatet bygger på [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) och projektet följer "
+            "All notable changes to **ForeverQuestXP** are documented in this file.\n\n"
+            "The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to "
             "[Semantic Versioning](https://semver.org/spec/v2.0.0.html).\n\n"
             "## [Unreleased]\n\n"
             f"{section}\n"
@@ -565,27 +565,27 @@ def render_release_pr_body(
 
     rows = []
     for entry in entries:
-        pr_cell = f"[#{entry.pr}](https://github.com/{repo}/pull/{entry.pr})" if entry.pr > 0 else "Manuell"
+        pr_cell = f"[#{entry.pr}](https://github.com/{repo}/pull/{entry.pr})" if entry.pr > 0 else "Manual"
         rows.append(f"| {pr_cell} | `{entry.level}` | {entry.reason} |")
 
     table = "\n".join(rows)
     return (
-        f"## Automatisk versionsuppdatering: `v{base_version}` → `v{new_version}` (`{bump_level}`)\n\n"
-        "Denna PR skapades automatiskt efter merge till `main` och håller följande filer i synk:\n"
+        f"## Automatic Version Bump: `v{base_version}` → `v{new_version}` (`{bump_level}`)\n\n"
+        "This PR was created automatically after merging to `main` and keeps the following files in sync:\n"
         "- `ForeverQuestXP.toc` (`## Version`)\n"
         f"- `{core_file}` (`ns.VERSION`)\n"
         "- `mcp_server/foreverquestxp_mcp.py` (`SERVER_VERSION`)\n"
-        "- `README.md` (versionsbadge)\n"
-        "- `docs/FEATURES.md` (rubrikversion)\n"
+        "- `README.md` & `README.sv.md` (version badges)\n"
+        "- `docs/en/FEATURES.md` & `docs/sv/FEATURES.md` (heading versions)\n"
         "- `CHANGELOG.md`\n\n"
-        "### Underlag för versionsbump\n\n"
-        "| PR | Bump | Anledning |\n"
+        "### Version Bump Basis\n\n"
+        "| PR | Bump | Reason |\n"
         "| :--- | :--- | :--- |\n"
         f"{table}\n\n"
-        "### Changelog-utdrag\n\n"
+        "### Changelog Excerpt\n\n"
         f"{changelog_section.strip()}\n\n"
-        "> Auto-merge är aktiverat (om tillåtet i repo-inställningarna) och slår ihop denna PR så fort `Verification Summary` passerar. "
-        f"Därefter skapas git-taggen `v{new_version}` och GitHub Release automatiskt.\n\n"
+        "> Auto-merge is enabled (when permitted by repository settings) and will merge this PR once `Verification Summary` passes. "
+        f"Git tag `v{new_version}` and a GitHub Release will then be created automatically.\n\n"
         f"<!-- foreverquestxp-release-state: {state_json} -->\n"
     )
 
@@ -598,36 +598,36 @@ def render_pr_preview_comment(
     """Render sticky PR preview comment explaining the planned SemVer bump."""
     badge_map = {
         "major": "🔴 **MAJOR** (breaking change)",
-        "minor": "🟡 **MINOR** (ny funktion)",
-        "patch": "🟢 **PATCH** (fix / förbättring)",
-        "none": "⚪ **INGEN BUMP** (`none`)",
+        "minor": "🟡 **MINOR** (new feature)",
+        "patch": "🟢 **PATCH** (fix / improvement)",
+        "none": "⚪ **NO BUMP** (`none`)",
     }
     badge = badge_map[decision.level]
     transition = (
         f"`v{current_version}` → **`v{next_version}`**"
         if decision.level != "none"
-        else f"`v{current_version}` *(oförändrad)*"
+        else f"`v{current_version}` *(unchanged)*"
     )
 
     return (
         f"{PREVIEW_MARKER}\n"
-        "### 🏷️ Automatisk versionspreview (SemVer)\n\n"
-        "| Fält | Värde |\n"
+        "### 🏷️ Automatic Version Preview (SemVer)\n\n"
+        "| Field | Value |\n"
         "| :--- | :--- |\n"
-        f"| **Nuvarande version på `main`** | `v{current_version}` |\n"
-        f"| **Planerad bump vid merge** | {badge} |\n"
-        f"| **Nästa version** | {transition} |\n"
-        f"| **Orsak** | {decision.reason} |\n\n"
+        f"| **Current version on `main`** | `v{current_version}` |\n"
+        f"| **Planned bump on merge** | {badge} |\n"
+        f"| **Next version** | {transition} |\n"
+        f"| **Reason** | {decision.reason} |\n\n"
         "<details>\n"
-        "<summary>Så styr du major / minor / patch på denna PR</summary>\n\n"
-        "Versionen beräknas automatiskt från **PR-titeln** (Conventional Commits) eller via **PR-labels** (som alltid har förtur):\n\n"
-        "| Ändring | PR-titel (Conventional Commits) | Label-override | Exempel |\n"
+        "<summary>How to control major / minor / patch on this PR</summary>\n\n"
+        "The version bump is computed automatically from the **PR title** (Conventional Commits) or via **PR labels** (which always take precedence):\n\n"
+        "| Change | PR Title (Conventional Commits) | Label Override | Example |\n"
         "| :--- | :--- | :--- | :--- |\n"
-        "| **Major** (`X+1.0.0`) | `feat!: ...`, `fix!: ...` eller `BREAKING CHANGE:` i PR-text/commit | `bump:major` | `0.16.1` → `1.0.0` |\n"
-        "| **Minor** (`X.Y+1.0`) | `feat: ...` eller `feat(scope): ...` | `bump:minor` | `0.16.1` → `0.17.0` |\n"
+        "| **Major** (`X+1.0.0`) | `feat!: ...`, `fix!: ...`, or `BREAKING CHANGE:` in PR body/commit | `bump:major` | `0.16.1` → `1.0.0` |\n"
+        "| **Minor** (`X.Y+1.0`) | `feat: ...` or `feat(scope): ...` | `bump:minor` | `0.16.1` → `0.17.0` |\n"
         "| **Patch** (`X.Y.Z+1`) | `fix:`, `perf:`, `refactor:`, `revert:` | `bump:patch` | `0.16.1` → `0.16.2` |\n"
-        "| **Ingen bump** | `docs:`, `ci:`, `chore:`, `test:`, `style:`, `build:` | `bump:none` | oförändrad |\n\n"
-        "*Vid merge öppnar GitHub Actions automatiskt en synkad Release-PR (`CHANGELOG.md` + alla 5 versionsfiler), kör verifieringspipelinen, auto-mergar den och skapar taggen `vX.Y.Z` + GitHub Release.*\n"
+        "| **No bump** | `docs:`, `ci:`, `chore:`, `test:`, `style:`, `build:` | `bump:none` | unchanged |\n\n"
+        "*On merge, GitHub Actions automatically updates `CHANGELOG.md` and all synchronized version files (`ForeverQuestXP.toc`, `Core/Init.lua`, `foreverquestxp_mcp.py`, `README*.md`, `docs/*/FEATURES.md`), runs verification, and publishes tag `vX.Y.Z` + GitHub Release.*\n"
         "</details>\n"
     )
 
@@ -714,10 +714,10 @@ def _cmd_plan_and_apply(args: argparse.Namespace) -> int:
                     )
 
     if args.manual_level:
-        reason = (args.reason or "Manuell versionsuppdatering").strip()
+        reason = (args.reason or "Manual version update").strip()
         decision = BumpDecision(
             level=args.manual_level,
-            reason=f"Manuell trigger (`workflow_dispatch`: {args.manual_level})",
+            reason=f"Manual trigger (`workflow_dispatch`: {args.manual_level})",
             source="manual",
             conventional_type="feat" if args.manual_level == "minor" else ("fix" if args.manual_level == "patch" else "breaking"),
             summary=reason,
@@ -762,9 +762,9 @@ def _cmd_plan_and_apply(args: argparse.Namespace) -> int:
     effective_level = highest_bump(e.level for e in entries)
     if effective_level == "none" or not entries:
         summary_md = (
-            f"### 🏷️ Ingen versionsbump för PR #{args.pr_number}\n\n"
-            f"- **Nuvarande version:** `v{current_version}`\n"
-            f"- **Orsak:** {decision.reason}\n"
+            f"### 🏷️ No version bump for PR #{args.pr_number}\n\n"
+            f"- **Current version:** `v{current_version}`\n"
+            f"- **Reason:** {decision.reason}\n"
         )
         if args.summary_out:
             args.summary_out.parent.mkdir(parents=True, exist_ok=True)
@@ -820,9 +820,9 @@ def _cmd_plan_and_apply(args: argparse.Namespace) -> int:
         args.summary_out.parent.mkdir(parents=True, exist_ok=True)
         with args.summary_out.open("a", encoding="utf-8") as fh:
             fh.write(
-                f"### 🚀 Versionsbump planerad: `v{current_version}` → `v{new_version}` (`{effective_level}`)\n\n"
-                f"- **Uppdaterade filer:** {', '.join(f'`{f}`' for f in changed_files)}\n"
-                f"- **Antal ändringar i releasen:** {len(entries)}\n"
+                f"### 🚀 Version bump planned: `v{current_version}` → `v{new_version}` (`{effective_level}`)\n\n"
+                f"- **Updated files:** {', '.join(f'`{f}`' for f in changed_files)}\n"
+                f"- **Changes in release:** {len(entries)}\n"
             )
 
     _write_github_output(
@@ -867,7 +867,7 @@ def _cmd_local_bump(args: argparse.Namespace) -> int:
             conventional_type="feat" if args.level == "minor" else ("fix" if args.level == "patch" else "breaking"),
             scope="",
             summary=args.reason,
-            reason=f"Lokal bump ({args.level})",
+            reason=f"Local bump ({args.level})",
         )
         update_changelog(
             changelog_path=repo_root / "CHANGELOG.md",
@@ -928,7 +928,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_bump = sub.add_parser("bump", help="Manually bump version locally")
     p_bump.add_argument("level", choices=["major", "minor", "patch"])
-    p_bump.add_argument("--reason", default="Versionsuppdatering")
+    p_bump.add_argument("--reason", default="Version update")
     p_bump.add_argument("--pr-number", type=int, default=0)
     p_bump.add_argument("--no-changelog", action="store_true")
     p_bump.add_argument("--date", default=None)

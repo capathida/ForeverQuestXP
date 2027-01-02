@@ -183,3 +183,36 @@ def test_validate_load_order_rejects_layer_violations() -> None:
     assert any("UI/Widgets.lua must load before UI/Frame.lua" in e for e in bad_layers)
     assert any("UI/TabDone.lua must load after UI/Frame.lua" in e for e in bad_layers)
 
+
+def test_bilingual_docs_parity_and_recursive_links(tmp_path: Path) -> None:
+    (tmp_path / "README.md").write_text("[SV](README.sv.md) [Feat](docs/en/FEATURES.md)\n", encoding="utf-8")
+    (tmp_path / "README.sv.md").write_text("[EN](README.md) [Feat](docs/sv/FEATURES.md)\n", encoding="utf-8")
+    (tmp_path / "docs" / "en").mkdir(parents=True)
+    (tmp_path / "docs" / "sv").mkdir(parents=True)
+    (tmp_path / "docs" / "images").mkdir(parents=True)
+    (tmp_path / "docs" / "images" / "hero.jpg").write_bytes(b"img")
+    (tmp_path / "docs" / "en" / "FEATURES.md").write_text(
+        "# Features in ForeverQuestXP (v0.17.1)\n![Hero](../images/hero.jpg)\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "docs" / "sv" / "FEATURES.md").write_text(
+        "# Funktioner i ForeverQuestXP (v0.17.1)\n![Hero](../images/hero.jpg)\n",
+        encoding="utf-8",
+    )
+
+    parity_errors: list[str] = []
+    assert arch.check_bilingual_docs_parity(parity_errors, repo_root=tmp_path) == 2
+    assert parity_errors == []
+
+    link_errors: list[str] = []
+    checked = arch.check_markdown_links(link_errors, repo_root=tmp_path)
+    assert checked == 6
+    assert link_errors == []
+
+    # Missing Swedish counterpart triggers [DOCS-PARITY]
+    (tmp_path / "docs" / "en" / "COMMANDS.md").write_text("# Commands\n", encoding="utf-8")
+    parity_errors_missing: list[str] = []
+    arch.check_bilingual_docs_parity(parity_errors_missing, repo_root=tmp_path)
+    assert any("[DOCS-PARITY]" in e and "docs/sv/COMMANDS.md" in e for e in parity_errors_missing)
+
+

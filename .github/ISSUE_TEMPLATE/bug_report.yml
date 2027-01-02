@@ -1,53 +1,53 @@
-name: Buggrapport
-description: Rapportera ett fel i WoW-addonet, Pally Coach HUD, MCP-servern eller CI.
+name: Bug Report
+description: Report a bug in the WoW addon, Pally Coach HUD, MCP server, or CI pipeline.
 title: "fix: "
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Tack för att du rapporterar en bugg! Fyll gärna i så mycket information som möjligt så att problemet går lätt att återskapa.
+        Thanks for reporting a bug! Please include as much detail as possible so the issue can be reproduced easily.
 
   - type: dropdown
     id: area
     attributes:
-      label: Område
-      description: Vilken del av ForeverQuestXP gäller felet?
+      label: Area
+      description: Which part of ForeverQuestXP is affected?
       options:
         - WoW Addon — Core / Quests / Gear / Professions / Combat (Lua)
-        - WoW Addon — UI / Flikar / Pally Coach HUD
-        - MCP-server (Python)
-        - CI / Verifiering / Release-flöde
-        - Dokumentation
+        - WoW Addon — UI / Tabs / Pally Coach HUD
+        - MCP Server (Python)
+        - CI / Verification / Release Pipeline
+        - Documentation
     validations:
       required: true
 
   - type: textarea
     id: description
     attributes:
-      label: Beskrivning av felet
-      description: Vad händer och vad borde hända istället?
-      placeholder: T.ex. "/fqxp öppnar inte fönstret i strid" eller "MCP-verktyget returnerar fel teckenkodning för å/ä/ö".
+      label: Bug Description
+      description: What happens and what did you expect to happen instead?
+      placeholder: E.g. "/fqxp does not open the window in combat" or "MCP tool returns broken encoding for non-ASCII characters".
     validations:
       required: true
 
   - type: textarea
     id: reproduction
     attributes:
-      label: Steg för att återskapa
-      description: Hur framkallar man problemet?
+      label: Steps to Reproduce
+      description: How can this issue be reproduced?
       placeholder: |
-        1. Logga in med ...
-        2. Öppna /fqxp → fliken ...
-        3. Klicka på ...
+        1. Log in with ...
+        2. Open /fqxp → tab ...
+        3. Click ...
     validations:
       required: true
 
   - type: textarea
     id: logs
     attributes:
-      label: Felmeddelanden / Lua-stacktrace / loggar
-      description: Klistra gärna in eventuella BugSack-fel, taint-loggar eller Python-tracebacks.
+      label: Error Messages / Lua Stacktrace / Logs
+      description: Paste any BugSack errors, taint logs, or Python tracebacks here.
       render: text
     validations:
       required: false
@@ -55,8 +55,8 @@ body:
   - type: input
     id: version
     attributes:
-      label: Addon- / MCP-version & miljö
-      description: T.ex. v0.17.1, WoW Forever (16001), Questie-version, Python-version.
+      label: Addon / MCP Version & Environment
+      description: E.g. v0.17.1, WoW Forever (16001), Questie version, Python version.
       placeholder: v0.17.1 / WoW Forever 16001
     validations:
       required: false

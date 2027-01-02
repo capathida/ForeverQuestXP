@@ -1,3 +1,5 @@
+🌐 **Språk:** [English](../en/COMMANDS.md) | **Svenska**
+
 # Kommandoreferens (`/fqxp`)
 
 Samtliga slash-kommandon i ForeverQuestXP fungerar med både `/fqxp` och `/foreverquestxp` (definierade i `SlashCmdList["FOREVERQUESTXP"]` i `Commands.lua`). Kommandon är skiftlägesokänsliga.

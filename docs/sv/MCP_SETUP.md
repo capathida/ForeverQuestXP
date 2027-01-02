@@ -1,4 +1,6 @@
-# MCP-server & AI-integration (`docs/MCP_SETUP.md`)
+🌐 **Språk:** [English](../en/MCP_SETUP.md) | **Svenska**
+
+# MCP-server & AI-integration (`docs/sv/MCP_SETUP.md`)
 
 ForeverQuestXP inkluderar en lokal **Model Context Protocol (MCP)**-server (`mcp_server/foreverquestxp_mcp.py`) som låter AI-klienter (t.ex. Antigravity, Claude Desktop eller andra MCP-kompatibla verktyg) läsa live-data om din karaktär i **World of Warcraft: Forever** — helt **read-only** och med **noll externa Python-beroenden**.
 
