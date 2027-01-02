@@ -1,0 +1,14 @@
+package-as: ForeverQuestXP
+
+ignore:
+  - .github
+  - .gitignore
+  - .luacheckrc
+  - CHANGELOG.md
+  - deploy.ps1
+  - docs
+  - mcp_server
+  - pyproject.toml
+  - README.md
+  - scripts
+  - tests

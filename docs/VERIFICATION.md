@@ -6,15 +6,16 @@ Det här dokumentet beskriver både den **automatiska 5-stegsverifieringen** (CI
 
 ## 1. Automatisk verifiering (CI & lokalt)
 
-Varje PR och push till `main` kör [`.github/workflows/verify.yml`](../.github/workflows/verify.yml) i fem nivåer:
+Varje PR, push till `main` och schemalagd veckokörning (`cron: "43 4 * * 1"`) kör [`.github/workflows/verify.yml`](../.github/workflows/verify.yml) i fem nivåer samt post-merge-kontroller:
 
 | Nivå | Vad som verifieras | Verktyg |
 | :--- | :--- | :--- |
-| **L1 — Statisk kodanalys** | Lua 5.1-syntax, globala variabler, onåbar kod, Python-lint | `luac5.1 -p`, `luacheck`, `ruff` |
-| **L2 — Enhets-, regression- & Secret Value-tester** | XP-kurvor, HUD-rollover, CombatLockdown, MCP-server + **WoW Forever Secret Values runtime-simulering** (`secretwrap`, `C_Secrets`, hemliga auror/cooldowns/identitet/loot-chatt) | `lua5.1 tests/lua/run_lua_tests.lua`, `pytest tests/python/` |
+| **L1 — Statisk kodanalys** | Lua 5.1-syntax, globala variabler, onåbar kod, **diff-baserad Luacheck-hygien på PR:er** (blockerar nya `W2xx`/`W3xx`/`W581`), Python-lint | `luac5.1 -p`, `luacheck`, `scripts/verify/check_luacheck_hygiene.py`, `ruff` |
+| **L2 — Enhets-, integration- & täckningstester** | XP-kurvor, HUD-rollover, CombatLockdown, djupa integrationstester för `Modules/*` & samtliga 9 `UI/Tab*.lua`, **WoW Forever Secret Values runtime-simulering**, samt Python MCP-server med **kodtäckningsrapport (`pytest-cov`)** | `lua5.1 tests/lua/run_lua_tests.lua`, `pytest --cov=mcp_server` |
 | **L3 — Säkerhet, Secret Values & WoW Taint** | Full dataflödesanalys av Midnight/Forever Secret Values (`--strict --conditional=warn`), förbjudna API:er (`COMBAT_LOG_EVENT_UNFILTERED`, `ReloadUI`, borttagna tooltip-hooks, `GetBuildInfo >= 100000`-fällan), Blizzard Add-On Policy, CombatLockdown-guards, MCP read-only AST & Bandit | `Booyaka101/wow-secret-lint`, `ruff --select S`, `scripts/verify/check_security.py` |
 | **L4 — Arkitektur & Repo-integritet** | `## Interface: 16001`, TOC-headers & strikt lagerordning (`Core/Init.lua` → `Events.lua`), `local ..., ns = ...`, `deploy.ps1`-synk, versionskonsistens, modulstorlekar (`≤ 1 000` varning / `1 500` tak, se [`ARCHITECTURE.md`](ARCHITECTURE.md)), Markdown-länkar | `scripts/verify/check_architecture.py` |
-| **L5 — Prestanda & Minne** | Lua 5.1-mikrobenchmarks (tid & GC-minne), MCP-parser (~500 KB snapshot), `C_Timer`-throttling och `OnUpdate`-audit | `scripts/verify/check_performance.py`, `tests/lua/bench_lua.lua` |
+| **L5 — Prestanda & Minne** | Lua 5.1-mikrobenchmarks (tid & GC-minne), MCP-parser (~500 KB snapshot), `C_Timer`-throttling, `OnUpdate`-audit samt **historisk baslinjejämförelse** mot `gh-pages` `history.json` på `main` | `scripts/verify/check_performance.py`, `scripts/verify/check_perf_regression.py`, `tests/lua/bench_lua.lua` |
+| **Post-merge — Paketerings-torrkörning** | Bygger dry-run `.zip` utifrån [`.pkgmeta`](../.pkgmeta) på `main` och verifierar att alla 39 Lua-filer + `ForeverQuestXP.toc` ingår utan att `docs/`, `tests/`, `scripts/`, `mcp_server/`, `README.md`, `CHANGELOG.md` eller `.github/` läcker | `scripts/verify/check_packaging.py` |
 
 ### Kör hela verifieringen lokalt
 
@@ -22,7 +23,7 @@ Varje PR och push till `main` kör [`.github/workflows/verify.yml`](../.github/w
 python3 scripts/verify/run_all.py
 ```
 
-*(Kör automatiskt L1–L5 inklusive `npx wow-secret-lint . --strict --conditional=warn` om Node.js finns installerat.)*
+*(Kör automatiskt L1–L5, diff-baserad Luacheck-hygien, `pytest-cov` om installerat, `.pkgmeta`/`.zip`-torrkörning samt `npx wow-secret-lint . --strict --conditional=warn` om Node.js finns installerat.)*
 
 ---
 

@@ -5,6 +5,9 @@ on:
     branches: [main]
   push:
     branches: [main]
+  schedule:
+    # Kör varje måndag kl. 04:43 UTC (fångar brutna verktygs- och miljöberoenden utan commits)
+    - cron: "43 4 * * 1"
   workflow_call:
   workflow_dispatch:
     inputs:
@@ -18,8 +21,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: verify-${{ github.workflow }}-${{ inputs.pr_number || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: verify-${{ github.workflow }}-${{ github.event_name == 'schedule' && 'schedule' || inputs.pr_number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event_name != 'schedule' }}
 
 jobs:
   level1-static-analysis:
@@ -27,9 +30,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.pr_number != '' && format('refs/pull/{0}/merge', inputs.pr_number) || '' }}
+          fetch-depth: ${{ github.event_name == 'pull_request' && 0 || 1 }}
 
       - name: Install Lua 5.1 & Luacheck
         run: |
@@ -37,7 +41,7 @@ jobs:
           sudo apt-get install -y -qq lua5.1 lua-check
 
       - name: Set up Python & Ruff
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -62,20 +66,34 @@ jobs:
           mapfile -t LUA_FILES < <(python3 scripts/verify/toc_utils.py --list-lua)
           luacheck "${LUA_FILES[@]}" --no-color --codes --ignore 2 3 581
 
-      - name: Luacheck hygiene audit (advisory unused vars)
+      - name: Luacheck hygiene audit & diff-based PR gate
         id: hygiene
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          set +e
-          mapfile -t LUA_FILES < <(python3 scripts/verify/toc_utils.py --list-lua)
-          OUTPUT=$(luacheck "${LUA_FILES[@]}" --no-color --codes --only 2 3 581 --formatter plain)
-          COUNT=$(printf "%s\n" "$OUTPUT" | grep -c "(W" || true)
-          echo "Advisory Luacheck hygiene warnings: $COUNT"
-          echo "hygiene_warnings=$COUNT" >> "$GITHUB_OUTPUT"
+          DIFF_ARGS=()
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$PR_BASE_SHA" ]; then
+            DIFF_ARGS=(--base-ref "$PR_BASE_SHA" --head-ref HEAD)
+          fi
+          python3 scripts/verify/check_luacheck_hygiene.py \
+            "${DIFF_ARGS[@]}" \
+            --github-output "$GITHUB_OUTPUT" \
+            --metrics-out /tmp/luacheck-hygiene.json
+
+      - name: Write L1 step summary
+        if: always()
+        env:
+          LUA_FILES: ${{ steps.luac.outputs.lua_files || '0' }}
+          HYGIENE_WARNINGS: ${{ steps.hygiene.outputs.hygiene_warnings || 'n/a' }}
+          HYGIENE_NEW_BLOCKING: ${{ steps.hygiene.outputs.hygiene_new_blocking || '0' }}
+          HYGIENE_DIFF_CHECKED: ${{ steps.hygiene.outputs.hygiene_diff_checked || 'false' }}
+        run: |
           {
             echo "### L1: Statisk kodanalys"
-            echo "- \`luac5.1 -p\`: Pass (${#LUA_FILES[@]} TOC-filer)"
-            echo "- \`luacheck\` (kritiska regler & WoW-globaler): Pass"
-            echo "- \`luacheck\` kodhygien-varningar (ej blockerande): **$COUNT**"
+            echo "- \`luac5.1 -p\`: ${LUA_FILES} TOC-filer"
+            echo "- \`luacheck\` (kritiska regler & WoW-globaler): ${{ steps.luacheck_critical.outcome }}"
+            echo "- \`luacheck\` kodhygien-varningar totalt: **${HYGIENE_WARNINGS}** (diff-gate aktiv: \`${HYGIENE_DIFF_CHECKED}\`, nya blockerande i PR: **${HYGIENE_NEW_BLOCKING}**)"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Python Ruff static analysis
@@ -89,6 +107,8 @@ jobs:
           LUAC_OK: ${{ steps.luac.outcome == 'success' }}
           LUACHECK_OK: ${{ steps.luacheck_critical.outcome == 'success' }}
           HYGIENE_WARNINGS: ${{ steps.hygiene.outputs.hygiene_warnings || '' }}
+          HYGIENE_NEW_BLOCKING: ${{ steps.hygiene.outputs.hygiene_new_blocking || '' }}
+          HYGIENE_OK: ${{ steps.hygiene.outcome == 'success' }}
           RUFF_OK: ${{ steps.ruff.outcome == 'success' }}
         run: |
           mkdir -p metrics
@@ -97,12 +117,15 @@ jobs:
           from pathlib import Path
 
           hygiene_raw = os.environ.get("HYGIENE_WARNINGS", "").strip()
+          new_block_raw = os.environ.get("HYGIENE_NEW_BLOCKING", "").strip()
           payload = {
               "level": "L1",
               "lua_files_checked": int(os.environ.get("LUA_FILES", "0") or 0),
               "luac_ok": os.environ.get("LUAC_OK") == "true",
               "luacheck_critical_ok": os.environ.get("LUACHECK_OK") == "true",
+              "luacheck_hygiene_ok": os.environ.get("HYGIENE_OK") == "true",
               "luacheck_hygiene_warnings": int(hygiene_raw) if hygiene_raw.isdigit() else None,
+              "luacheck_new_blocking": int(new_block_raw) if new_block_raw.isdigit() else 0,
               "ruff_ok": os.environ.get("RUFF_OK") == "true",
           }
           Path("metrics/l1.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
@@ -110,19 +133,19 @@ jobs:
 
       - name: Upload L1 metrics
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: metrics-l1
           path: metrics/l1.json
           retention-days: 7
 
   level2-tests:
-    name: "L2: Enhets- & regressionstester"
+    name: "L2: Enhets-, integration- & täckningstester"
     needs: level1-static-analysis
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.pr_number != '' && format('refs/pull/{0}/merge', inputs.pr_number) || '' }}
 
@@ -132,20 +155,27 @@ jobs:
           sudo apt-get install -y -qq lua5.1
 
       - name: Set up Python & Pytest
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
-      - name: Install Pytest
-        run: pip install --quiet pytest
+      - name: Install Pytest & pytest-cov
+        run: pip install --quiet pytest pytest-cov
 
-      - name: Run Lua 5.1 unit & regression tests
+      - name: Run Lua 5.1 unit, regression & integration tests
         run: |
           set -o pipefail
           lua5.1 tests/lua/run_lua_tests.lua | tee /tmp/lua-tests.log
 
-      - name: Run Python MCP & verification tests
-        run: pytest tests/python/ --junitxml=/tmp/pytest-junit.xml
+      - name: Run Python MCP & verification tests with coverage
+        run: |
+          mkdir -p coverage
+          pytest tests/python/ \
+            --junitxml=/tmp/pytest-junit.xml \
+            --cov=mcp_server \
+            --cov-report=term-missing \
+            --cov-report=json:/tmp/python-cov.json \
+            --cov-report=xml:coverage/mcp-coverage.xml
 
       - name: Export L2 metrics JSON
         if: always()
@@ -177,6 +207,23 @@ jobs:
                   py_skipped += skipped
                   py_passed += max(0, tests - failures - errors - skipped)
 
+          cov_pct = None
+          cov_lines = None
+          cov_stmts = None
+          cov_path = Path("/tmp/python-cov.json")
+          if cov_path.exists():
+              try:
+                  cov_data = json.loads(cov_path.read_text(encoding="utf-8"))
+                  totals = cov_data.get("totals") or {}
+                  if isinstance(totals.get("percent_covered"), (int, float)):
+                      cov_pct = round(float(totals["percent_covered"]), 1)
+                  if isinstance(totals.get("covered_lines"), int):
+                      cov_lines = totals["covered_lines"]
+                  if isinstance(totals.get("num_statements"), int):
+                      cov_stmts = totals["num_statements"]
+              except (OSError, json.JSONDecodeError):
+                  pass
+
           payload = {
               "level": "L2",
               "lua_passed": lua_passed,
@@ -184,6 +231,9 @@ jobs:
               "python_passed": py_passed,
               "python_failed": py_failed,
               "python_skipped": py_skipped,
+              "python_coverage_pct": cov_pct,
+              "python_covered_lines": cov_lines,
+              "python_num_statements": cov_stmts,
               "total_passed": lua_passed + py_passed,
               "total_failed": lua_failed + py_failed,
           }
@@ -192,11 +242,19 @@ jobs:
 
       - name: Upload L2 metrics
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: metrics-l2
           path: metrics/l2.json
           retention-days: 7
+
+      - name: Upload MCP Python coverage report
+        if: always() && hashFiles('coverage/mcp-coverage.xml') != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-mcp
+          path: coverage/mcp-coverage.xml
+          retention-days: 14
 
   level3-security:
     name: "L3: Säkerhet, Secret Values & WoW Taint"
@@ -204,7 +262,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.pr_number != '' && format('refs/pull/{0}/merge', inputs.pr_number) || '' }}
 
@@ -215,7 +273,7 @@ jobs:
           args: "--strict --conditional=warn"
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -234,7 +292,7 @@ jobs:
 
       - name: Upload L3 metrics
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: metrics-l3
           path: metrics/l3.json
@@ -246,12 +304,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.pr_number != '' && format('refs/pull/{0}/merge', inputs.pr_number) || '' }}
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -260,7 +318,7 @@ jobs:
 
       - name: Upload L4 metrics
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: metrics-l4
           path: metrics/l4.json
@@ -272,7 +330,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.pr_number != '' && format('refs/pull/{0}/merge', inputs.pr_number) || '' }}
 
@@ -282,19 +340,65 @@ jobs:
           sudo apt-get install -y -qq lua5.1
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
       - name: Run Performance & Memory Benchmarks
         run: python3 scripts/verify/check_performance.py --metrics-out metrics/l5.json
 
+      - name: Compare against historical main baseline (post-merge / scheduled)
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.pr_number == ''))
+        run: |
+          mkdir -p _prev
+          if git fetch --depth=1 origin gh-pages 2>/dev/null; then
+            git show FETCH_HEAD:history.json > _prev/history.json 2>/dev/null || true
+          fi
+          if [ -s _prev/history.json ]; then
+            python3 scripts/verify/check_perf_regression.py \
+              --current metrics/l5.json \
+              --history _prev/history.json \
+              --exclude-run-id "${{ github.run_id }}" \
+              --out metrics/l5-regression.json
+          fi
+
       - name: Upload L5 metrics
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: metrics-l5
-          path: metrics/l5.json
+          path: |
+            metrics/l5.json
+            metrics/l5-regression.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+  post-merge-packaging:
+    name: "Post-merge: Paketerings-torrkörning (.pkgmeta / .zip)"
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.pr_number == ''))
+    needs: level1-static-analysis
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Run dry-run .pkgmeta / .zip packaging check
+        run: |
+          python3 scripts/verify/check_packaging.py \
+            --zip-out /tmp/ForeverQuestXP-dry-run.zip \
+            --metrics-out metrics/packaging.json
+
+      - name: Upload packaging metrics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: metrics-packaging
+          path: metrics/packaging.json
           retention-days: 7
 
   verification-summary:
@@ -306,27 +410,36 @@ jobs:
       - level3-security
       - level4-architecture
       - level5-performance
+      - post-merge-packaging
     permissions:
       contents: read
       pull-requests: write
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.pr_number != '' && format('refs/pull/{0}/merge', inputs.pr_number) || '' }}
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
       - name: Download verification metrics
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         continue-on-error: true
         with:
-          pattern: metrics-l*
+          pattern: metrics-*
           path: downloaded-metrics
+
+      - name: Fetch previous baseline history from gh-pages (main)
+        if: github.ref == 'refs/heads/main'
+        run: |
+          mkdir -p _prev
+          if git fetch --depth=1 origin gh-pages 2>/dev/null; then
+            git show FETCH_HEAD:history.json > _prev/history.json 2>/dev/null || true
+          fi
 
       - name: Generate Job Summary & PR report
         env:
@@ -343,6 +456,10 @@ jobs:
           RUN_NUMBER: ${{ github.run_number }}
         run: |
           mkdir -p downloaded-metrics
+          HISTORY_ARG=""
+          if [ -s _prev/history.json ]; then
+            HISTORY_ARG="--history-in _prev/history.json"
+          fi
           python3 scripts/verify/generate_report.py \
             --metrics-dir downloaded-metrics \
             --l1-result "$L1" \
@@ -357,11 +474,12 @@ jobs:
             --run-id "$RUN_ID" \
             --run-number "$RUN_NUMBER" \
             --summary-out "$GITHUB_STEP_SUMMARY" \
-            --pr-comment-out /tmp/pr-comment.md
+            --pr-comment-out /tmp/pr-comment.md \
+            $HISTORY_ARG
 
       - name: Post or update sticky PR comment
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           script: |
             const fs = require("fs");
@@ -401,40 +519,46 @@ jobs:
           L3: ${{ needs.level3-security.result }}
           L4: ${{ needs.level4-architecture.result }}
           L5: ${{ needs.level5-performance.result }}
+          PKG: ${{ needs.post-merge-packaging.result }}
         run: |
           if [ "$L1" != "success" ] || [ "$L2" != "success" ] || [ "$L3" != "success" ] || [ "$L4" != "success" ] || [ "$L5" != "success" ]; then
             echo "One or more verification levels failed."
             exit 1
           fi
-          echo "All 5 verification levels passed!"
+          if [ "$PKG" != "skipped" ] && [ "$PKG" != "success" ]; then
+            echo "Post-merge dry-run packaging check failed ($PKG)."
+            exit 1
+          fi
+          echo "All verification checks passed!"
 
   publish-dashboard:
     name: "Publish CI Dashboard & Badges (main)"
-    if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.pr_number == ''))
+    if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.pr_number == ''))
     needs:
       - level1-static-analysis
       - level2-tests
       - level3-security
       - level4-architecture
       - level5-performance
+      - post-merge-packaging
       - verification-summary
     permissions:
       contents: write
     runs-on: ubuntu-latest
     steps:
       - name: Checkout main
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
       - name: Download verification metrics
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         continue-on-error: true
         with:
-          pattern: metrics-l*
+          pattern: metrics-*
           path: downloaded-metrics
 
       - name: Fetch previous dashboard history from gh-pages

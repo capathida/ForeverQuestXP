@@ -55,13 +55,13 @@ SlashCmdList["FOREVERQUESTXP"] = function(msg)
         end
     elseif cmd == "route" or cmd == "rutt" then
         if ns.globalDB and ns.globalDB.settings then
-            ns.globalDB.settings.hudShowRoute = not (ns.globalDB.settings.hudShowRoute ~= false)
+            ns.globalDB.settings.hudShowRoute = ns.globalDB.settings.hudShowRoute == false
             if ns.HUD and ns.HUD.Update then ns.HUD.Update() end
             ns.Print("Auto-Rutt på HUD: " .. (ns.globalDB.settings.hudShowRoute and "|cff44dd66PÅ|r" or "|cffaaaaaaAV|r"))
         end
     elseif cmd == "loot" then
         if ns.globalDB and ns.globalDB.settings then
-            ns.globalDB.settings.lootAlert = not (ns.globalDB.settings.lootAlert ~= false)
+            ns.globalDB.settings.lootAlert = ns.globalDB.settings.lootAlert == false
             ns.Print("BoE & Recept Loot-larm: " .. (ns.globalDB.settings.lootAlert and "|cff44dd66PÅ|r" or "|cffaaaaaaAV|r"))
         end
     elseif cmd == "hud" then
