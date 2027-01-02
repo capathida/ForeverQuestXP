@@ -13,12 +13,28 @@ import json
 import os
 import re
 import sys
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 SERVER_NAME = "foreverquestxp"
 SERVER_VERSION = "0.17.0"
 DEFAULT_WTF_ROOT = r"C:\Program Files (x86)\World of Warcraft\_forever_\WTF\Account"
+SNAPSHOT_READ_RETRIES = 3
+SNAPSHOT_RETRY_DELAY_SECONDS = 0.15
+
+_SIMPLE_LUA_ESCAPES: Dict[str, bytes] = {
+    "n": b"\n",
+    "r": b"\r",
+    "t": b"\t",
+    "a": b"\a",
+    "b": b"\b",
+    "f": b"\f",
+    "v": b"\v",
+    '"': b'"',
+    "'": b"'",
+    "\\": b"\\",
+}
 
 
 # ============================================================================
@@ -34,61 +50,38 @@ def _extract_lua_string_field(content: str, key: str) -> Optional[str]:
 
     i = m.end()
     n = len(content)
-    chars: List[str] = []
+    raw = bytearray()
     while i < n:
         ch = content[i]
         if ch == "\\":
             if i + 1 >= n:
                 break
             nxt = content[i + 1]
-            if nxt == "n":
-                chars.append("\n")
+            escaped = _SIMPLE_LUA_ESCAPES.get(nxt)
+            if escaped is not None:
+                raw.extend(escaped)
                 i += 2
-            elif nxt == "r":
-                chars.append("\r")
-                i += 2
-            elif nxt == "t":
-                chars.append("\t")
-                i += 2
-            elif nxt == "a":
-                chars.append("\a")
-                i += 2
-            elif nxt == "b":
-                chars.append("\b")
-                i += 2
-            elif nxt == "f":
-                chars.append("\f")
-                i += 2
-            elif nxt == "v":
-                chars.append("\v")
-                i += 2
-            elif nxt == '"':
-                chars.append('"')
-                i += 2
-            elif nxt == "'":
-                chars.append("'")
-                i += 2
-            elif nxt == "\\":
-                chars.append("\\")
-                i += 2
-            elif nxt.isdigit():
+            elif "0" <= nxt <= "9":
                 digits = nxt
                 j = i + 2
-                while j < n and len(digits) < 3 and content[j].isdigit():
+                while j < n and len(digits) < 3 and "0" <= content[j] <= "9":
                     digits += content[j]
                     j += 1
                 code = int(digits)
                 if 0 <= code <= 255:
-                    chars.append(chr(code))
+                    raw.append(code)
                 i = j
             else:
-                chars.append(nxt)
+                raw.extend(nxt.encode("utf-8"))
                 i += 2
         elif ch == '"':
-            return "".join(chars)
+            return raw.decode("utf-8", errors="replace")
         else:
-            chars.append(ch)
+            start = i
             i += 1
+            while i < n and content[i] not in ("\\", '"'):
+                i += 1
+            raw.extend(content[start:i].encode("utf-8"))
     return None
 
 
@@ -110,6 +103,57 @@ def _discover_char_files(wtf_root: Path) -> List[Path]:
     return [p for _, p in candidates]
 
 
+def _read_snapshot_file(
+    path: Path,
+    *,
+    retries: Optional[int] = None,
+    retry_delay: Optional[float] = None,
+) -> Tuple[Optional[Dict[str, Any]], Optional[float], bool, Optional[str]]:
+    """Read and parse a character SavedVariables file with short retries for concurrent WoW writes.
+
+    Returns ``(snapshot, mtime, has_char_db, json_error)``:
+    - ``snapshot``: parsed JSON dict if successful, else ``None``.
+    - ``mtime``: modification timestamp from ``stat()`` on the last attempt, or ``None`` on ``OSError``.
+    - ``has_char_db``: whether ``ForeverQuestXPCharDB`` appeared in the last read.
+    - ``json_error``: error string if ``mcpSnapshotJSON`` was found but could not be parsed as a JSON object.
+    """
+    max_retries = SNAPSHOT_READ_RETRIES if retries is None else max(0, retries)
+    delay = SNAPSHOT_RETRY_DELAY_SECONDS if retry_delay is None else max(0.0, retry_delay)
+
+    last_mtime: Optional[float] = None
+    last_has_char_db = False
+    last_json_error: Optional[str] = None
+
+    for attempt in range(max_retries + 1):
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+            mtime = path.stat().st_mtime
+        except OSError:
+            last_mtime = None
+            last_has_char_db = False
+            last_json_error = None
+        else:
+            last_mtime = mtime
+            last_has_char_db = "ForeverQuestXPCharDB" in text
+            last_json_error = None
+            if last_has_char_db:
+                raw_json = _extract_lua_string_field(text, "mcpSnapshotJSON")
+                if raw_json:
+                    try:
+                        data = json.loads(raw_json)
+                    except json.JSONDecodeError as exc:
+                        last_json_error = f"Kunde inte tolka mcpSnapshotJSON i {path}: {exc}"
+                    else:
+                        if isinstance(data, dict):
+                            return data, mtime, True, None
+                        last_json_error = f"Kunde inte tolka mcpSnapshotJSON i {path}: förväntade JSON-objekt"
+
+        if attempt < max_retries and delay > 0:
+            time.sleep(delay)
+
+    return None, last_mtime, last_has_char_db, last_json_error
+
+
 def _load_snapshot(character_filter: Optional[str] = None) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
     wtf_root = Path(os.environ.get("WOW_FOREVER_WTF", DEFAULT_WTF_ROOT))
     files = _discover_char_files(wtf_root)
@@ -129,29 +173,19 @@ def _load_snapshot(character_filter: Optional[str] = None) -> Tuple[Optional[Dic
 
     found_legacy_file = None
     for path in matched_files:
-        try:
-            text = path.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            continue
-        if "ForeverQuestXPCharDB" not in text:
-            continue
-        raw_json = _extract_lua_string_field(text, "mcpSnapshotJSON")
-        if not raw_json:
+        data, mtime, has_char_db, json_err = _read_snapshot_file(path)
+        if data is not None and mtime is not None:
+            age_secs = max(0, int(datetime.datetime.now().timestamp() - mtime))
+            data["_meta"] = {
+                "file": str(path),
+                "fileModifiedIso": datetime.datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %H:%M:%S"),
+                "ageSeconds": age_secs,
+            }
+            return data, None
+        if json_err:
+            return None, json_err
+        if has_char_db:
             found_legacy_file = path
-            continue
-        try:
-            data = json.loads(raw_json)
-        except json.JSONDecodeError as exc:
-            return None, f"Kunde inte tolka mcpSnapshotJSON i {path}: {exc}"
-
-        mtime = path.stat().st_mtime
-        age_secs = max(0, int(datetime.datetime.now().timestamp() - mtime))
-        data["_meta"] = {
-            "file": str(path),
-            "fileModifiedIso": datetime.datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %H:%M:%S"),
-            "ageSeconds": age_secs,
-        }
-        return data, None
 
     if found_legacy_file:
         return None, (
@@ -165,22 +199,18 @@ def _list_all_characters() -> List[Dict[str, Any]]:
     wtf_root = Path(os.environ.get("WOW_FOREVER_WTF", DEFAULT_WTF_ROOT))
     out: List[Dict[str, Any]] = []
     for path in _discover_char_files(wtf_root):
-        try:
-            text = path.read_text(encoding="utf-8", errors="replace")
-            mtime = path.stat().st_mtime
-        except OSError:
+        snap, mtime, _, _ = _read_snapshot_file(path)
+        if mtime is None:
             continue
-        raw_json = _extract_lua_string_field(text, "mcpSnapshotJSON")
         entry: Dict[str, Any] = {
             "folder": path.parent.parent.name,
             "file": str(path),
             "lastModified": datetime.datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %H:%M:%S"),
-            "hasSnapshot": bool(raw_json),
+            "hasSnapshot": snap is not None,
         }
-        if raw_json:
-            try:
-                snap = json.loads(raw_json)
-                ch = snap.get("character", {})
+        if snap is not None:
+            ch = snap.get("character") or {}
+            if isinstance(ch, dict):
                 entry.update({
                     "name": ch.get("name"),
                     "realm": ch.get("realm"),
@@ -189,8 +219,6 @@ def _list_all_characters() -> List[Dict[str, Any]]:
                     "zone": ch.get("zone"),
                     "addonVersion": snap.get("version"),
                 })
-            except json.JSONDecodeError:
-                pass
         out.append(entry)
     return out
 
