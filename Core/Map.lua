@@ -1,6 +1,7 @@
 local _, ns = ...
 
 local API = ns.API
+local issecretvalue = issecretvalue or function() return false end
 
 -- ============================================================================
 -- Map, Coordinates, Waypoints & Distance Helpers (100% Taint-Free)
@@ -110,27 +111,35 @@ function API.GetPlayerWorldPos()
         return API._lastValidPlayerPos
     end
     local okPos, pos = pcall(C_Map.GetPlayerMapPosition, mapID, "player")
-    if not okPos or not pos then
+    if not okPos or not pos or issecretvalue(pos) then
         return { mapID = mapID }
     end
 
+    local px = (not issecretvalue(pos.x)) and tonumber(pos.x) or nil
+    local py = (not issecretvalue(pos.y)) and tonumber(pos.y) or nil
+    local rawZone = GetRealZoneText and GetRealZoneText() or nil
+    local rawSubZone = GetSubZoneText and GetSubZoneText() or nil
     local result = {
         mapID = mapID,
-        x = pos.x,
-        y = pos.y,
-        zoneName = (GetRealZoneText and GetRealZoneText()) or nil,
-        subZoneName = (GetSubZoneText and GetSubZoneText()) or nil,
+        x = px,
+        y = py,
+        zoneName = (rawZone and not issecretvalue(rawZone)) and rawZone or nil,
+        subZoneName = (rawSubZone and not issecretvalue(rawSubZone)) and rawSubZone or nil,
         continentID = nil,
         worldX = nil,
         worldY = nil,
     }
 
-    if C_Map.GetWorldPosFromMapPos then
+    if px and py and C_Map.GetWorldPosFromMapPos then
         local okW, contID, worldPos = pcall(C_Map.GetWorldPosFromMapPos, mapID, pos)
-        if okW and contID and worldPos then
-            result.continentID = contID
-            result.worldX = worldPos.x
-            result.worldY = worldPos.y
+        if okW and contID and not issecretvalue(contID) and worldPos and not issecretvalue(worldPos) then
+            local wx = (not issecretvalue(worldPos.x)) and tonumber(worldPos.x) or nil
+            local wy = (not issecretvalue(worldPos.y)) and tonumber(worldPos.y) or nil
+            if wx and wy then
+                result.continentID = contID
+                result.worldX = wx
+                result.worldY = wy
+            end
         end
     end
     if (result.x and result.x > 0) or (result.y and result.y > 0) then
@@ -210,24 +219,34 @@ function ns.FormatTravelTime(seconds)
 end
 
 function API.GetHearthstoneInfo()
-    local bindLoc = (GetBindLocation and GetBindLocation()) or ""
+    local rawBind = (GetBindLocation and GetBindLocation()) or ""
+    local bindLoc = (not issecretvalue(rawBind)) and rawBind or ""
     local innMap = ns.Data and ns.Data.Quests and ns.Data.Quests.INN_BIND_TO_ZONE
     local bindZone = (innMap and innMap[string.lower(bindLoc)]) or bindLoc
     local hasHS = false
     if GetItemCount then
         local okC, cnt = pcall(GetItemCount, 6948)
-        if okC and (cnt or 0) > 0 then hasHS = true end
+        if okC and cnt and not issecretvalue(cnt) and (tonumber(cnt) or 0) > 0 then
+            hasHS = true
+        end
     end
     local cdLeft = 0
     local isReady = false
     if hasHS then
+        local cooldownSecret = C_Secrets and C_Secrets.ShouldCooldownsBeSecret and C_Secrets.ShouldCooldownsBeSecret()
         local startT, dur = 0, 0
-        if C_Container and C_Container.GetItemCooldown then
-            local ok, s, d = pcall(C_Container.GetItemCooldown, 6948)
-            if ok then startT, dur = tonumber(s) or 0, tonumber(d) or 0 end
-        elseif GetItemCooldown then
-            local ok, s, d = pcall(GetItemCooldown, 6948)
-            if ok then startT, dur = tonumber(s) or 0, tonumber(d) or 0 end
+        if not cooldownSecret then
+            if C_Container and C_Container.GetItemCooldown then
+                local ok, s, d = pcall(C_Container.GetItemCooldown, 6948)
+                if ok and not (issecretvalue(s) or issecretvalue(d)) then
+                    startT, dur = tonumber(s) or 0, tonumber(d) or 0
+                end
+            elseif GetItemCooldown then
+                local ok, s, d = pcall(GetItemCooldown, 6948)
+                if ok and not (issecretvalue(s) or issecretvalue(d)) then
+                    startT, dur = tonumber(s) or 0, tonumber(d) or 0
+                end
+            end
         end
         if startT > 0 and dur > 1.5 and GetTime then
             cdLeft = math.max(0, math.floor((startT + dur) - GetTime() + 0.5))

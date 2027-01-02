@@ -473,6 +473,9 @@ function Combat.UpdateHUD()
                     elseif r.hasAssigned then
                         sb.bg:SetColorTexture(0.30, 0.24, 0.08, 0.90)
                         sb.bText:SetText(string.format("|cff%s%s|r |cffffd166%s!|r", sp.color, sp.short, FormatShortTimer(r.blessingLeft)))
+                    elseif r.buffsSecret then
+                        sb.bg:SetColorTexture(0.14, 0.16, 0.22, 0.85)
+                        sb.bText:SetText(string.format("|cff%s%s|r |cff88aacc(strid)|r", sp.color, sp.short))
                     else
                         sb.bg:SetColorTexture(0.32, 0.12, 0.12, 0.90)
                         sb.bText:SetText(string.format("|cffff6666Klicka: %s!|r", sp.short))
@@ -540,13 +543,14 @@ end
 
 function Combat.OnRegenEnabled()
     local f = Combat.frame
-    if (Combat._pendingStopMoving or (f and f._isMoving)) and f then
+    local locked = (InCombatLockdown and InCombatLockdown()) and true or false
+    if not locked and (Combat._pendingStopMoving or (f and f._isMoving)) and f then
         Combat._pendingStopMoving = false
         f._isMoving = false
         f:StopMovingOrSizing()
         if f._savePos then f._savePos(f) end
     end
-    if Combat._pendingShowState ~= nil then
+    if not locked and Combat._pendingShowState ~= nil then
         local want = Combat._pendingShowState
         Combat._pendingShowState = nil
         Combat.SetEnabled(want)

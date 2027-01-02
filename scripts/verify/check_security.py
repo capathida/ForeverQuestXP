@@ -144,15 +144,16 @@ def check_lua_security_and_taint(errors: List[str], warnings: List[str]) -> int:
     version_trap_pat = re.compile(r"""GetBuildInfo\s*\(\s*\)[\s\S]{0,60}>=?\s*100000\b""")
     obfuscation_pat = re.compile(r"""string\.char\s*\(\s*(?:\d+\s*,\s*){10,}\d+\s*\)""")
     secret_sensitive_api_pat = re.compile(
-        r"""\b(?:UnitHealth|UnitHealthMax|UnitPower|UnitPowerMax|UnitPowerType|UnitClass|UnitRace|UnitName|UnitGUID|UnitGroupRolesAssigned|UnitCreatureType|UnitCastingInfo|UnitChannelInfo|UnitThreatSituation|C_UnitAuras|GetSpellCooldown)\b"""
+        r"""\b(?:UnitHealth|UnitHealthMax|UnitPower|UnitPowerMax|UnitPowerType|UnitClass|UnitRace|UnitName|UnitGUID|UnitGroupRolesAssigned|UnitCreatureType|UnitCastingInfo|UnitChannelInfo|UnitThreatSituation|C_UnitAuras|GetSpellCooldown|GetItemCooldown|GetPlayerMapPosition|GetBestMapForUnit)\b"""
     )
 
     combat_sources: List[str] = []
 
     for path in lua_files:
         rel = path.relative_to(REPO_ROOT).as_posix()
+        is_combat_module = rel == "Combat.lua" or rel.startswith("Modules/Combat/")
         full_src = path.read_text(encoding="utf-8")
-        if rel == "Combat.lua" or rel.startswith("Modules/Combat/"):
+        if is_combat_module:
             combat_sources.append(full_src)
 
         lines = full_src.splitlines()
@@ -200,7 +201,7 @@ def check_lua_security_and_taint(errors: List[str], warnings: List[str]) -> int:
             if secret_sensitive_api_pat.search(code):
                 file_touches_secret_api = True
 
-            # 6. Track function scope for InCombatLockdown() taint guards around SetAttribute
+            # 6. Track function scope for InCombatLockdown() taint guards around SetAttribute & protected drag calls
             fn_match = re.match(r"^\s*(?:local\s+)?function\s+([A-Za-z0-9_.:]+)", code)
             if fn_match:
                 func_name = fn_match.group(1)
@@ -212,6 +213,12 @@ def check_lua_security_and_taint(errors: List[str], warnings: List[str]) -> int:
             if ":SetAttribute(" in code and not func_has_combat_guard:
                 errors.append(
                     f"[WOW-TAINT] SetAttribute() in {rel}:{lineno} ({func_name}) "
+                    "without prior InCombatLockdown() guard in the same function"
+                )
+
+            if is_combat_module and (":StartMoving(" in code or ":StopMovingOrSizing(" in code) and not func_has_combat_guard:
+                errors.append(
+                    f"[WOW-TAINT] Protected frame movement call in {rel}:{lineno} ({func_name}) "
                     "without prior InCombatLockdown() guard in the same function"
                 )
 

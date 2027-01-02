@@ -122,9 +122,12 @@ local function GetItemCooldownLeft(itemID)
     local cnt = 0
     if GetItemCount then
         local okC, c = pcall(GetItemCount, itemID)
-        if okC then cnt = tonumber(c) or 0 end
+        if okC then cnt = SN(c) or 0 end
     end
     if cnt <= 0 then return 999, 0 end
+    if C_Secrets and C_Secrets.ShouldCooldownsBeSecret and C_Secrets.ShouldCooldownsBeSecret() then
+        return 0, cnt
+    end
     local startT, dur = 0, 0
     if C_Container and C_Container.GetItemCooldown then
         local ok, s, d = pcall(C_Container.GetItemCooldown, itemID)
@@ -531,13 +534,22 @@ end
 -- ============================================================================
 
 function Combat.EvaluateGroupAndState()
-    Combat._lastEvalAt = (GetTime and GetTime()) or 0
+    local now = (GetTime and GetTime()) or 0
+    local prevEvalAt = Combat._lastEvalAt or now
+    local elapsedSincePrev = math.max(0, now - prevEvalAt)
+    Combat._lastEvalAt = now
     if not next(Combat.knownSpells) then
         Combat.ScanKnownSpells()
     end
 
+    local prevRowByUnit = {}
+    for _, pr in ipairs(Combat.partyRows or {}) do
+        if pr.unit then
+            prevRowByUnit[pr.unit] = pr
+        end
+    end
+
     local ks = Combat.knownSpells
-    local now = (GetTime and GetTime()) or 0
     local myRole = Combat.GetRole()
     local canCleanseMagic = (ks.CLEANSE ~= nil)
     local canPurify = (ks.CLEANSE ~= nil or ks.PURIFY ~= nil)
@@ -582,16 +594,31 @@ function Combat.EvaluateGroupAndState()
 
     for _, unit in ipairs(units) do
         local isSelf = (unit == "player")
-        local uName = unit
+        local prevRow = prevRowByUnit[unit]
+        local identitySecret = false
+        local uName = (prevRow and prevRow.name) or unit
         if UnitName then
             local rawName = UnitName(unit)
-            if rawName and not IsSecret(rawName) then uName = rawName end
+            if rawName and not IsSecret(rawName) then
+                uName = rawName
+            elseif rawName and IsSecret(rawName) then
+                identitySecret = true
+            end
         end
-        local className, classToken = "Okänd", "WARRIOR"
+        local className = (prevRow and prevRow.className) or "Okänd"
+        local classToken = (prevRow and prevRow.classToken) or "WARRIOR"
         if UnitClass then
             local cn, ct = UnitClass(unit)
-            if cn and not IsSecret(cn) then className = cn end
-            if ct and not IsSecret(ct) then classToken = ct end
+            if cn and not IsSecret(cn) then
+                className = cn
+            elseif cn and IsSecret(cn) then
+                identitySecret = true
+            end
+            if ct and not IsSecret(ct) then
+                classToken = ct
+            elseif ct and IsSecret(ct) then
+                identitySecret = true
+            end
         end
         local isDead = (UnitIsDeadOrGhost and UnitIsDeadOrGhost(unit)) and true or false
         local isConnected = (not UnitIsConnected) or UnitIsConnected(unit)
@@ -617,16 +644,19 @@ function Combat.EvaluateGroupAndState()
         local unitHasRF = false
         local unitHasBear = false
         local unitHasDef = false
+        local unitBuffsSecret = false
 
         for bi = 1, 40 do
             local bName, bDur, bExp, bSource, bSpellId, isSecretBuff = ReadBuff(unit, bi)
             if isSecretBuff then
+                unitBuffsSecret = true
                 if isSelf then playerBuffsSecret = true end
                 break
             end
             if not bName then break end
             -- Aura-data kan vara hemlig i strid -> hoppa över hela buff-skanningen för denna enhet
             if issecretvalue(bName) or issecretvalue(bExp) or issecretvalue(bDur) or issecretvalue(bSource) or issecretvalue(bSpellId) then
+                unitBuffsSecret = true
                 if isSelf then playerBuffsSecret = true end
                 break
             end
@@ -682,7 +712,18 @@ function Combat.EvaluateGroupAndState()
             end
         end
 
-        local mRole = InferMemberRole(unit, isSelf, classToken, unitHasRF, unitHasBear, unitHasDef)
+        -- Om buffs är hemliga i strid/restriktionsläge: bevara senast kända blessing-status
+        if unitBuffsSecret and prevRow and prevRow.activeBlessingKey and (prevRow.blessingLeft or 0) > 0 then
+            myBlessingKey = prevRow.activeBlessingKey
+            myBlessingLeft = math.max(1, (prevRow.blessingLeft or 0) - elapsedSincePrev)
+        end
+
+        local mRole
+        if not isSelf and (identitySecret or unitBuffsSecret) and prevRow and prevRow.role then
+            mRole = prevRow.role
+        else
+            mRole = InferMemberRole(unit, isSelf, classToken, unitHasRF, unitHasBear, unitHasDef)
+        end
         if mRole == "HEAL" and not isDead and isConnected and manaPct and manaPct < 35 then
             if not healerLowManaPct or manaPct < healerLowManaPct then
                 healerLowManaPct = manaPct
@@ -747,7 +788,7 @@ function Combat.EvaluateGroupAndState()
         end
 
         local hasAssigned = (assignedKey ~= nil) and (myBlessingKey == assignedKey) and (myBlessingLeft > 0)
-        if not isDead and isConnected and assignedKey and (not hasAssigned or myBlessingLeft < 40) then
+        if not unitBuffsSecret and not isDead and isConnected and assignedKey and (not hasAssigned or myBlessingLeft < 40) then
             missingBlessingCount = missingBlessingCount + 1
         end
 
@@ -768,6 +809,7 @@ function Combat.EvaluateGroupAndState()
             activeBlessingKey = myBlessingKey,
             blessingLeft = hasAssigned and myBlessingLeft or 0,
             hasAssigned = hasAssigned,
+            buffsSecret = unitBuffsSecret,
             dispellableType = dispellableType,
             dispellableName = dispellableName,
             isSnared = isSnared,
@@ -775,13 +817,18 @@ function Combat.EvaluateGroupAndState()
         }
     end
 
-    if playerBuffsSecret and Combat.selfState then
-        selfHasAura = Combat.selfState.hasAura
-        selfAuraName = Combat.selfState.auraName
-        selfHasRF = Combat.selfState.hasRF
-        selfHasSeal = Combat.selfState.hasSeal
-        selfSealName = Combat.selfState.sealName
-        selfSealLeft = Combat.selfState.sealLeft or 0
+    local selfBuffsUnknown = false
+    if playerBuffsSecret then
+        if Combat.selfState and not Combat.selfState.buffsUnknown then
+            selfHasAura = Combat.selfState.hasAura
+            selfAuraName = Combat.selfState.auraName
+            selfHasRF = Combat.selfState.hasRF
+            selfHasSeal = Combat.selfState.hasSeal
+            selfSealName = Combat.selfState.sealName
+            selfSealLeft = Combat.selfState.sealLeft or 0
+        else
+            selfBuffsUnknown = true
+        end
     end
 
     Combat.partyRows = rows
@@ -792,6 +839,8 @@ function Combat.EvaluateGroupAndState()
         hasSeal = selfHasSeal,
         sealName = selfSealName,
         sealLeft = selfSealLeft,
+        buffsSecret = playerBuffsSecret,
+        buffsUnknown = selfBuffsUnknown,
         inGroup = inGroup,
         inCombat = inCombat,
         missingBlessingCount = missingBlessingCount,
@@ -837,10 +886,10 @@ function Combat.EvaluateGroupAndState()
         end
     end
 
-    if myRole == "TANK" and ks.RIGHTEOUS_FURY and not selfHasRF then
+    if not selfBuffsUnknown and myRole == "TANK" and ks.RIGHTEOUS_FURY and not selfHasRF then
         alertTxt = "SAKNAR RIGHTEOUS FURY! Slå på direkt för +60% Holy-threat!"
         alertCol = "ff4444"
-    elseif not selfHasAura and (ks.RETRIBUTION or ks.DEVOTION or ks.CONCENTRATION or ks.SANCTITY) then
+    elseif not selfBuffsUnknown and not selfHasAura and (ks.RETRIBUTION or ks.DEVOTION or ks.CONCENTRATION or ks.SANCTITY) then
         local auraPref = (myRole == "HEAL") and { "CONCENTRATION", "DEVOTION", "RETRIBUTION", "SHADOW_RES", "FIRE_RES", "FROST_RES" }
             or ((myRole == "TANK") and { "RETRIBUTION", "DEVOTION", "CONCENTRATION", "FIRE_RES", "SHADOW_RES", "FROST_RES" }
             or { "SANCTITY", "RETRIBUTION", "DEVOTION", "CONCENTRATION", "SHADOW_RES", "FIRE_RES", "FROST_RES" })
@@ -879,7 +928,7 @@ function Combat.EvaluateGroupAndState()
     elseif snareTarget and ks.FREEDOM and GetSpellCooldownLeft(ks.FREEDOM.spellID) <= 0 then
         alertTxt = string.format("%s sitter fast! -> Alt+klicka för Freedom!", snareTarget.name)
         alertCol = "ffbb44"
-    elseif inCombat and (myRole == "RET" or myRole == "TANK") and not selfHasSeal then
+    elseif not selfBuffsUnknown and inCombat and (myRole == "RET" or myRole == "TANK") and not selfHasSeal then
         local recS = (myRole == "TANK")
             and (ks.SOW and "Seal of Righteousness / Wisdom" or "Seal of Righteousness")
             or (ks.SOC and "Seal of Command" or "Seal of Righteousness")
@@ -897,8 +946,10 @@ function Combat.EvaluateGroupAndState()
             alertTxt = string.format("%s-mål -> Exorcism redo!", cType)
             alertCol = "ffee77"
         end
-    else
-        local auraShort = selfAuraName and string.gsub(selfAuraName, " Aura$", "") or "Aura OK"
+    end
+
+    if not alertTxt then
+        local auraShort = selfBuffsUnknown and "Strid" or (selfAuraName and string.gsub(selfAuraName, " Aura$", "") or "Aura OK")
         local sealShort = selfHasSeal and string.format(" | %s (%ds)", string.gsub(selfSealName or "Seal", "^Seal of ", "So"), math.floor(selfSealLeft + 0.5)) or ""
         alertTxt = string.format("Redo (%s)%s", auraShort, sealShort)
         alertCol = "44dd66"

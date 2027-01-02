@@ -80,7 +80,9 @@ end
 function API.GetPlayerMapID()
     if C_Map and C_Map.GetBestMapForUnit then
         local ok, mapID = pcall(C_Map.GetBestMapForUnit, "player")
-        if ok and mapID then return mapID end
+        if ok and mapID and not (issecretvalue and issecretvalue(mapID)) then
+            return mapID
+        end
     end
     return nil
 end
