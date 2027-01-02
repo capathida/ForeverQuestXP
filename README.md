@@ -90,9 +90,10 @@ Slipp Alt-Tab, spretiga quest-rutter och missade uppgraderingar. ForeverQuestXP 
 
 - 📖 **[Alla funktioner & HUD-guider (`docs/FEATURES.md`)](docs/FEATURES.md)** – Detaljerad genomgång av alla 9 flikar, Leveling HUD och Pally Coach HUD.
 - ⌨️ **[Komplett kommandoreferens (`docs/COMMANDS.md`)](docs/COMMANDS.md)** – Alla `/fqxp`-kommandon, alias och mus-/tangentbordsgenvägar.
+- 🧱 **[Arkitektur & Domänkarta (`docs/ARCHITECTURE.md`)](docs/ARCHITECTURE.md)** – Mappstruktur, laddningsordning, `ns.*`-kontrakt och snabbkarta över vilka 1–2 filer du öppnar per område.
 - 🤖 **[MCP-server & AI-integration (`docs/MCP_SETUP.md`)](docs/MCP_SETUP.md)** – Koppla din WoW Forever-karaktär till AI-verktyg via `mcp_server/foreverquestxp_mcp.py`.
 - 🛡️ **[Verifiering & WoW Forever-testning (`docs/VERIFICATION.md`)](docs/VERIFICATION.md)** – 5-stegs CI-verifiering (`wow-secret-lint`, Secret Value-tester, Taint-analys) samt in-game checklista med Blizzards restriktions-CVars.
-- 🏷️ **[Automatisk versionshantering (`docs/VERSIONING.md`)](docs/VERSIONING.md) & [`CHANGELOG.md`](CHANGELOG.md)** – SemVer (`major`/`minor`/`patch`) per PR via Conventional Commits och `bump:*`-labels med automatisk Release-PR, taggning och GitHub Releases.
+- 🏷️ **[Automatisk versionshantering (`docs/VERSIONING.md`)](docs/VERSIONING.md) & [`CHANGELOG.md`](CHANGELOG.md)** – SemVer (`major`/`minor`/`patch`) per PR via Conventional Commits och `bump:*`-labels med automatisk release, taggning och GitHub Releases.
 
 <details>
 <summary><b>Snabbkommandon i spelet (klicka för att fälla ut)</b></summary>

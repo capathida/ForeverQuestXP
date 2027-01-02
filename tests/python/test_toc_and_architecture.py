@@ -122,3 +122,64 @@ def test_bump_version_supports_modular_core_init(tmp_path: Path) -> None:
     changed = bump_version.apply_version_update(tmp_path, "0.17.0")
     assert "Core/Init.lua" in changed
     assert bump_version.read_current_version(tmp_path) == "0.17.0"
+
+
+def test_l4_size_budget_and_repo_modules_stay_within_target() -> None:
+    assert arch.WARN_LOC_THRESHOLD == 1000
+    assert arch.MAX_LOC_CEILING == 1500
+
+    errors: list[str] = []
+    warnings: list[str] = []
+    _, toc_files, modules = arch.check_toc_and_namespaces(errors, warnings)
+    assert toc_files[0] == "Core/Init.lua"
+    assert toc_files[-1] == "Events.lua"
+    assert errors == []
+    assert warnings == []
+    assert len(modules) == len(toc_files)
+    assert all(m["loc"] <= arch.WARN_LOC_THRESHOLD for m in modules)
+
+
+def test_validate_load_order_rejects_layer_violations() -> None:
+    valid = [
+        "Core/Init.lua",
+        "Core/WoWAPI.lua",
+        "Data/Quests.lua",
+        "Modules/Quests/Collector.lua",
+        "UI/Widgets.lua",
+        "UI/Frame.lua",
+        "UI/TabDone.lua",
+        "Commands.lua",
+        "Events.lua",
+    ]
+    errors: list[str] = []
+    arch.validate_load_order(valid, errors)
+    assert errors == []
+
+    # Legacy first/last files are rejected after Phase 5
+    bad_edges: list[str] = []
+    arch.validate_load_order(["Core.lua", "UI.lua"], bad_edges)
+    assert any("First loaded file must be Core/Init.lua" in e for e in bad_edges)
+    assert any("Last loaded file must be Events.lua" in e for e in bad_edges)
+
+    # Layer inversions are rejected
+    bad_layers: list[str] = []
+    arch.validate_load_order(
+        [
+            "Core/Init.lua",
+            "Data/Quests.lua",
+            "Core/Map.lua",
+            "UI/TabDone.lua",
+            "UI/Frame.lua",
+            "Modules/Quests/Collector.lua",
+            "Commands.lua",
+            "UI/Widgets.lua",
+            "Events.lua",
+        ],
+        bad_layers,
+    )
+    assert any("Core/*.lua files must load before Data/*.lua" in e for e in bad_layers)
+    assert any("Modules/*.lua files must load before UI/*.lua" in e for e in bad_layers)
+    assert any("Commands.lua must load after all UI/*.lua" in e for e in bad_layers)
+    assert any("UI/Widgets.lua must load before UI/Frame.lua" in e for e in bad_layers)
+    assert any("UI/TabDone.lua must load after UI/Frame.lua" in e for e in bad_layers)
+

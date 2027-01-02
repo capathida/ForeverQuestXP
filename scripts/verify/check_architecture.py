@@ -3,13 +3,14 @@
 
 Verifies:
 1. ForeverQuestXP.toc integrity: all listed files exist, all addon .lua files are listed,
-   and load order places Core.lua first and UI.lua last.
+   and strict domain layer load order holds (Core/Init.lua first -> Core/ -> Data/ ->
+   Modules/ -> UI/ -> Commands.lua -> Events.lua last).
 2. Shared addon namespace rule: every addon .lua file opens with `local ..., ns = ...`.
 3. deploy.ps1 synchronization: every file in .toc (+ .toc itself) is deployed; warns if
    non-addon files (like README.md, see #20) are still included.
-4. Version consistency across ForeverQuestXP.toc, Core.lua, mcp_server/foreverquestxp_mcp.py,
-   and README.md.
-5. Module size budgets (aligned with modularization roadmap in #2).
+4. Version consistency across ForeverQuestXP.toc, Core/Init.lua, mcp_server/foreverquestxp_mcp.py,
+   README.md, and docs/FEATURES.md.
+5. Module size budgets (aligned with modularization completed in #2: <=1000 warn / 1500 max).
 6. Internal markdown link integrity across README.md and docs/*.md.
 """
 
@@ -33,12 +34,49 @@ README_FILE = REPO_ROOT / "README.md"
 FEATURES_FILE = REPO_ROOT / "docs" / "FEATURES.md"
 CHANGELOG_FILE = REPO_ROOT / "CHANGELOG.md"
 
-WARN_LOC_THRESHOLD = 1500
-MAX_LOC_CEILING = 4000
+WARN_LOC_THRESHOLD = 1000
+MAX_LOC_CEILING = 1500
 
 
 def _parse_toc() -> tuple[Dict[str, str], List[str]]:
     return toc_utils.parse_toc(TOC_FILE)
+
+
+def validate_load_order(toc_files: List[str], errors: List[str]) -> None:
+    """Enforce strict modular load order invariants (Issue #2 Phase 5)."""
+    if not toc_files:
+        return
+
+    seen = set(toc_files)
+    if toc_files[0] != "Core/Init.lua":
+        errors.append(f"[TOC-ORDER] First loaded file must be Core/Init.lua (found {toc_files[0]})")
+    if toc_files[-1] != "Events.lua":
+        errors.append(f"[TOC-ORDER] Last loaded file must be Events.lua (found {toc_files[-1]})")
+
+    core_indices = [idx for idx, rel in enumerate(toc_files) if rel.startswith("Core/")]
+    data_indices = [idx for idx, rel in enumerate(toc_files) if rel.startswith("Data/")]
+    module_indices = [idx for idx, rel in enumerate(toc_files) if rel.startswith("Modules/")]
+    ui_indices = [idx for idx, rel in enumerate(toc_files) if rel.startswith("UI/")]
+
+    if core_indices and data_indices and max(core_indices) > min(data_indices):
+        errors.append("[TOC-ORDER] All Core/*.lua files must load before Data/*.lua")
+    if core_indices and module_indices and max(core_indices) > min(module_indices):
+        errors.append("[TOC-ORDER] All Core/*.lua files must load before Modules/*.lua")
+    if data_indices and module_indices and max(data_indices) > min(module_indices):
+        errors.append("[TOC-ORDER] All Data/*.lua files must load before Modules/*.lua")
+    if data_indices and ui_indices and max(data_indices) > min(ui_indices):
+        errors.append("[TOC-ORDER] All Data/*.lua files must load before UI/*.lua")
+    if module_indices and ui_indices and max(module_indices) > min(ui_indices):
+        errors.append("[TOC-ORDER] All Modules/*.lua files must load before UI/*.lua")
+    if "Commands.lua" in seen and ui_indices and toc_files.index("Commands.lua") < max(ui_indices):
+        errors.append("[TOC-ORDER] Commands.lua must load after all UI/*.lua files")
+    if "UI/Frame.lua" in seen:
+        frame_idx = toc_files.index("UI/Frame.lua")
+        if "UI/Widgets.lua" in seen and toc_files.index("UI/Widgets.lua") > frame_idx:
+            errors.append("[TOC-ORDER] UI/Widgets.lua must load before UI/Frame.lua")
+        for idx, rel in enumerate(toc_files):
+            if rel.startswith("UI/Tab") and idx < frame_idx:
+                errors.append(f"[TOC-ORDER] {rel} must load after UI/Frame.lua")
 
 
 def check_toc_and_namespaces(
@@ -77,31 +115,8 @@ def check_toc_and_namespaces(
         if not target.exists():
             errors.append(f"[TOC] Listed file does not exist: {rel}")
 
-    # Load order invariants (supports both legacy flat layout and #2 domain modularization)
-    if toc_files[0] not in {"Core.lua", "Core/Init.lua"}:
-        errors.append(
-            f"[TOC-ORDER] First loaded file must be Core.lua or Core/Init.lua (found {toc_files[0]})"
-        )
-    if toc_files[-1] not in {"UI.lua", "Events.lua"}:
-        warnings.append(
-            f"[TOC-ORDER] Expected UI.lua or Events.lua to load last (found {toc_files[-1]})"
-        )
-
-    # Verify domain layer ordering when modularized directories are present
-    data_indices = [idx for idx, rel in enumerate(toc_files) if rel.startswith("Data/")]
-    module_indices = [idx for idx, rel in enumerate(toc_files) if rel.startswith("Modules/")]
-    ui_indices = [idx for idx, rel in enumerate(toc_files) if rel.startswith("UI/")]
-    if data_indices and module_indices and max(data_indices) > min(module_indices):
-        errors.append("[TOC-ORDER] All Data/*.lua files must load before Modules/*.lua")
-    if data_indices and ui_indices and max(data_indices) > min(ui_indices):
-        errors.append("[TOC-ORDER] All Data/*.lua files must load before UI/*.lua")
-    if "UI/Frame.lua" in seen:
-        frame_idx = toc_files.index("UI/Frame.lua")
-        if "UI/Widgets.lua" in seen and toc_files.index("UI/Widgets.lua") > frame_idx:
-            errors.append("[TOC-ORDER] UI/Widgets.lua must load before UI/Frame.lua")
-        for idx, rel in enumerate(toc_files):
-            if rel.startswith("UI/Tab") and idx < frame_idx:
-                errors.append(f"[TOC-ORDER] {rel} must load after UI/Frame.lua")
+    # Strict domain layer load order invariants
+    validate_load_order(toc_files, errors)
 
     # Ensure every addon .lua file (root + Core/, Data/, Modules/, UI/) is included in .toc
     for lua_path in toc_utils.iter_addon_lua_paths(REPO_ROOT):
