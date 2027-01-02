@@ -11,13 +11,18 @@ Verifies:
 
 from __future__ import annotations
 
+import argparse
 import ast
+import json
 import re
 import sys
 from pathlib import Path
-from typing import List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import toc_utils  # noqa: E402
+
+REPO_ROOT = toc_utils.REPO_ROOT
 MCP_FILE = REPO_ROOT / "mcp_server" / "foreverquestxp_mcp.py"
 
 SECRET_PATTERNS: List[Tuple[str, re.Pattern[str]]] = [
@@ -115,8 +120,15 @@ def _strip_lua_comments(line: str) -> str:
     return line[:idx] if idx != -1 else line
 
 
+def _resolve_addon_lua_files() -> List[Path]:
+    toc_rel = toc_utils.get_toc_lua_files()
+    if toc_rel:
+        return [REPO_ROOT / rel for rel in toc_rel if (REPO_ROOT / rel).exists()]
+    return toc_utils.iter_addon_lua_paths(REPO_ROOT)
+
+
 def check_lua_security_and_taint(errors: List[str], warnings: List[str]) -> int:
-    lua_files = sorted(REPO_ROOT.glob("*.lua"))
+    lua_files = _resolve_addon_lua_files()
     banned_lua_calls = [
         ("loadstring", re.compile(r"\bloadstring\s*\(")),
         ("load", re.compile(r"\bload\s*\(")),
@@ -135,8 +147,14 @@ def check_lua_security_and_taint(errors: List[str], warnings: List[str]) -> int:
         r"""\b(?:UnitHealth|UnitHealthMax|UnitPower|UnitPowerMax|UnitPowerType|UnitClass|UnitRace|UnitName|UnitGUID|UnitGroupRolesAssigned|UnitCreatureType|UnitCastingInfo|UnitChannelInfo|UnitThreatSituation|C_UnitAuras|GetSpellCooldown)\b"""
     )
 
+    combat_sources: List[str] = []
+
     for path in lua_files:
+        rel = path.relative_to(REPO_ROOT).as_posix()
         full_src = path.read_text(encoding="utf-8")
+        if rel == "Combat.lua" or rel.startswith("Modules/Combat/"):
+            combat_sources.append(full_src)
+
         lines = full_src.splitlines()
         func_name = "<top-level>"
         func_has_combat_guard = False
@@ -149,34 +167,34 @@ def check_lua_security_and_taint(errors: List[str], warnings: List[str]) -> int:
             for label, pat in banned_lua_calls:
                 if pat.search(code):
                     errors.append(
-                        f"[LUA-SECURITY] Forbidden/protected call '{label}()' in {path.name}:{lineno}"
+                        f"[LUA-SECURITY] Forbidden/protected call '{label}()' in {rel}:{lineno}"
                     )
 
             # 2. Ban COMBAT_LOG_EVENT(_UNFILTERED) registration (errors on WoW Forever / Midnight 12.0+)
             if combat_log_reg_pat.search(code):
                 errors.append(
-                    f"[WOW-FOREVER] Forbidden COMBAT_LOG_EVENT registration in {path.name}:{lineno} "
+                    f"[WOW-FOREVER] Forbidden COMBAT_LOG_EVENT registration in {rel}:{lineno} "
                     "(throws Lua error on WoW Forever 16001 / Midnight)"
                 )
 
             # 3. Ban removed Midnight tooltip script hooks without HasScript guard
             if removed_tooltip_hook_pat.search(code) and "HasScript" not in code:
                 errors.append(
-                    f"[WOW-FOREVER] Removed Midnight tooltip hook in {path.name}:{lineno} "
+                    f"[WOW-FOREVER] Removed Midnight tooltip hook in {rel}:{lineno} "
                     "(guard with HasScript or use TooltipDataProcessor)"
                 )
 
             # 4. Flag WoW Forever version-check trap (GetBuildInfo interface is 16001, not >= 100000)
             if version_trap_pat.search(code):
                 errors.append(
-                    f"[WOW-FOREVER] Version-check trap in {path.name}:{lineno}: "
+                    f"[WOW-FOREVER] Version-check trap in {rel}:{lineno}: "
                     "WoW Forever returns interface 16001 (< 100000); use WOW_PROJECT_ID or feature detection"
                 )
 
             # 5. Blizzard UI Add-On Policy: no obfuscated string.char payloads
             if obfuscation_pat.search(code):
                 errors.append(
-                    f"[BLIZZARD-POLICY] Potential obfuscated string.char() payload in {path.name}:{lineno}"
+                    f"[BLIZZARD-POLICY] Potential obfuscated string.char() payload in {rel}:{lineno}"
                 )
 
             if secret_sensitive_api_pat.search(code):
@@ -193,45 +211,59 @@ def check_lua_security_and_taint(errors: List[str], warnings: List[str]) -> int:
 
             if ":SetAttribute(" in code and not func_has_combat_guard:
                 errors.append(
-                    f"[WOW-TAINT] SetAttribute() in {path.name}:{lineno} ({func_name}) "
+                    f"[WOW-TAINT] SetAttribute() in {rel}:{lineno} ({func_name}) "
                     "without prior InCombatLockdown() guard in the same function"
                 )
 
             # 7. Verify SecureActionButtonTemplate is never parented directly to main UI.frame
             if "SecureActionButtonTemplate" in code and "UI.frame" in code:
                 errors.append(
-                    f"[WOW-TAINT] SecureActionButtonTemplate parented to UI.frame in {path.name}:{lineno} "
+                    f"[WOW-TAINT] SecureActionButtonTemplate parented to UI.frame in {rel}:{lineno} "
                     "(risks ESC-close taint)"
                 )
 
             # 8. Warn if UISpecialFrames is mutated directly (can cause combat taint on ESC)
             if "UISpecialFrames" in code and "tinsert" in code:
                 warnings.append(
-                    f"[WOW-TAINT-ADVISORY] UISpecialFrames mutation in {path.name}:{lineno} "
+                    f"[WOW-TAINT-ADVISORY] UISpecialFrames mutation in {rel}:{lineno} "
                     "— verify secure frames are detached"
                 )
 
-        # 9. Any addon file touching Secret-Value-capable APIs should import/use issecretvalue
-        if file_touches_secret_api and "issecretvalue" not in full_src and "canaccessvalue" not in full_src:
+        # 9. Any addon file touching Secret-Value-capable APIs should guard with issecretvalue/IsSecret
+        if (
+            file_touches_secret_api
+            and "issecretvalue" not in full_src
+            and "canaccessvalue" not in full_src
+            and "IsSecret" not in full_src
+        ):
             warnings.append(
-                f"[WOW-FOREVER] {path.name} calls secret-capable unit/combat APIs without an issecretvalue() guard"
+                f"[WOW-FOREVER] {rel} calls secret-capable unit/combat APIs without an issecretvalue() guard"
             )
 
-    # 10. Verify Combat.lua retains Midnight/Forever issecretvalue() + C_Secrets + InCombatLockdown guards
-    combat_path = REPO_ROOT / "Combat.lua"
-    if combat_path.exists():
-        combat_src = combat_path.read_text(encoding="utf-8")
-        if "issecretvalue" not in combat_src:
-            errors.append("[WOW-TAINT] Combat.lua is missing Midnight-API issecretvalue() guard")
+    # 10. Verify Combat module(s) retain Midnight/Forever issecretvalue() + C_Secrets + InCombatLockdown guards
+    if combat_sources:
+        combat_src = "\n".join(combat_sources)
+        if "issecretvalue" not in combat_src and "IsSecret" not in combat_src:
+            errors.append("[WOW-TAINT] Combat module is missing Midnight-API issecretvalue() guard")
         if "C_Secrets" not in combat_src:
-            errors.append("[WOW-FOREVER] Combat.lua is missing C_Secrets restriction predicate checks")
+            errors.append("[WOW-FOREVER] Combat module is missing C_Secrets restriction predicate checks")
         if "SecureActionButtonTemplate" in combat_src and "InCombatLockdown" not in combat_src:
-            errors.append("[WOW-TAINT] Combat.lua uses SecureActionButtonTemplate without InCombatLockdown()")
+            errors.append("[WOW-TAINT] Combat module uses SecureActionButtonTemplate without InCombatLockdown()")
 
     return len(lua_files)
 
 
-def main() -> int:
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description="ForeverQuestXP Level 3: Security & WoW Taint Analyzer")
+    parser.add_argument("--metrics-out", type=Path, default=None, help="Optional path to write JSON metrics")
+    parser.add_argument(
+        "--bandit-status",
+        choices=("pass", "fail", "unknown"),
+        default="unknown",
+        help="Optional status of preceding Ruff Bandit S-rule check",
+    )
+    args = parser.parse_args(argv)
+
     errors: List[str] = []
     warnings: List[str] = []
 
@@ -249,6 +281,22 @@ def main() -> int:
         print(f"  [WARN] {w}")
     for e in errors:
         print(f"  [FAIL] {e}")
+
+    passed = len(errors) == 0 and args.bandit_status != "fail"
+    if args.metrics_out is not None:
+        metrics: Dict[str, Any] = {
+            "level": "L3",
+            "passed": passed,
+            "bandit_status": args.bandit_status,
+            "files_scanned": scanned,
+            "lua_files_checked": lua_count,
+            "errors_count": len(errors),
+            "warnings_count": len(warnings),
+            "errors": errors,
+            "warnings": warnings,
+        }
+        args.metrics_out.parent.mkdir(parents=True, exist_ok=True)
+        args.metrics_out.write_text(json.dumps(metrics, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     if errors:
         print(f"\nSecurity & Taint analysis FAILED ({len(errors)} error(s), {len(warnings)} warning(s))")

@@ -4,10 +4,16 @@
 
 ### Din in-game leveling-coach och allt-i-ett-assistent för World of Warcraft: Forever
 
-[![Version](https://img.shields.io/badge/Version-v0.16.0-4cc9f0?style=for-the-badge)](ForeverQuestXP.toc)
+[![Version](https://img.shields.io/badge/Version-v0.17.0-4cc9f0?style=for-the-badge)](ForeverQuestXP.toc)
 [![WoW Forever](https://img.shields.io/badge/WoW%20Forever-16001-f4a261?style=for-the-badge)](ForeverQuestXP.toc)
 [![QuestieDB](https://img.shields.io/badge/QuestieDB-Optional-2a9d8f?style=for-the-badge)](docs/FEATURES.md)
 [![MCP-Server](https://img.shields.io/badge/MCP--Server-Inkluderad-9b5de5?style=for-the-badge)](docs/MCP_SETUP.md)
+
+[![Multi-Level Verification](https://github.com/capathida/ForeverQuestXP/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/capathida/ForeverQuestXP/actions/workflows/verify.yml)
+[![Tests](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fcapathida%2FForeverQuestXP%2Fgh-pages%2Fbadges%2Ftests.json&style=flat-square)](https://capathida.github.io/ForeverQuestXP/)
+[![Luacheck Hygiene](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fcapathida%2FForeverQuestXP%2Fgh-pages%2Fbadges%2Fhygiene.json&style=flat-square)](https://capathida.github.io/ForeverQuestXP/)
+[![MCP Parse](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fcapathida%2FForeverQuestXP%2Fgh-pages%2Fbadges%2Fmcp-perf.json&style=flat-square)](https://capathida.github.io/ForeverQuestXP/)
+[![CI Dashboard](https://img.shields.io/badge/CI%20Dashboard-Live%20Metrics-1f6feb?style=flat-square&logo=githubactions&logoColor=white)](https://capathida.github.io/ForeverQuestXP/)
 
 Slipp Alt-Tab, spretiga quest-rutter och missade uppgraderingar. ForeverQuestXP räknar ut vilka quests du ska göra ihop för högst XP/timme, hittar gear-uppgraderingar i väskorna och på AH med 1 klick, bygger en smart craft- och säljplan för Mining, Engineering & First Aid (bag + bank) — och ger Paladins en helt taint-fri 1-klicks strids-HUD för Blessings, Dispel och roll-sets.
 
@@ -84,8 +90,10 @@ Slipp Alt-Tab, spretiga quest-rutter och missade uppgraderingar. ForeverQuestXP 
 
 - 📖 **[Alla funktioner & HUD-guider (`docs/FEATURES.md`)](docs/FEATURES.md)** – Detaljerad genomgång av alla 9 flikar, Leveling HUD och Pally Coach HUD.
 - ⌨️ **[Komplett kommandoreferens (`docs/COMMANDS.md`)](docs/COMMANDS.md)** – Alla `/fqxp`-kommandon, alias och mus-/tangentbordsgenvägar.
+- 🧱 **[Arkitektur & Domänkarta (`docs/ARCHITECTURE.md`)](docs/ARCHITECTURE.md)** – Mappstruktur, laddningsordning, `ns.*`-kontrakt och snabbkarta över vilka 1–2 filer du öppnar per område.
 - 🤖 **[MCP-server & AI-integration (`docs/MCP_SETUP.md`)](docs/MCP_SETUP.md)** – Koppla din WoW Forever-karaktär till AI-verktyg via `mcp_server/foreverquestxp_mcp.py`.
 - 🛡️ **[Verifiering & WoW Forever-testning (`docs/VERIFICATION.md`)](docs/VERIFICATION.md)** – 5-stegs CI-verifiering (`wow-secret-lint`, Secret Value-tester, Taint-analys) samt in-game checklista med Blizzards restriktions-CVars.
+- 🏷️ **[Automatisk versionshantering (`docs/VERSIONING.md`)](docs/VERSIONING.md) & [`CHANGELOG.md`](CHANGELOG.md)** – SemVer (`major`/`minor`/`patch`) per PR via Conventional Commits och `bump:*`-labels med automatisk release, taggning och GitHub Releases.
 
 <details>
 <summary><b>Snabbkommandon i spelet (klicka för att fälla ut)</b></summary>

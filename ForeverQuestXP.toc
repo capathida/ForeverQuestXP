@@ -2,15 +2,47 @@
 ## Title: ForeverQuestXP
 ## Notes: Samlar gjorda & aktiva quests och hjälper dig maximera XP och hitta bästa quest-serierna i WoW Forever.
 ## Author: Johan
-## Version: 0.16.0
+## Version: 0.17.0
 ## OptionalDeps: Questie, QuestieDB
 ## SavedVariables: ForeverQuestXPDB
 ## SavedVariablesPerCharacter: ForeverQuestXPCharDB
 
-Core.lua
-Collector.lua
-Gear.lua
-Professions.lua
-Combat.lua
-HUD.lua
-UI.lua
+Core\Init.lua
+Core\WoWAPI.lua
+Core\Map.lua
+Core\QuestieAdapter.lua
+Data\Quests.lua
+Data\Gear.lua
+Data\Professions.lua
+Data\Combat.lua
+Data\HUD.lua
+Modules\Quests\Chains.lua
+Modules\Quests\Collector.lua
+Modules\Quests\Routing.lua
+Modules\Quests\Export.lua
+Modules\Gear\RewardIndex.lua
+Modules\Gear\Scanner.lua
+Modules\Gear\AHScanner.lua
+Modules\Gear\SetsAndLoot.lua
+Modules\Professions\Planner.lua
+Modules\Professions\AHScanner.lua
+Modules\Combat\Engine.lua
+Modules\Combat\HUD.lua
+Modules\Combat\Playbook.lua
+Modules\HUD\Tracker.lua
+Modules\HUD\Frame.lua
+UI\Widgets.lua
+UI\Dialogs.lua
+UI\Minimap.lua
+UI\Frame.lua
+UI\TabDone.lua
+UI\TabActive.lua
+UI\TabNearby.lua
+UI\TabChains.lua
+UI\TabZones.lua
+UI\TabGear.lua
+UI\TabProfessions.lua
+UI\TabDungeons.lua
+UI\TabCombat.lua
+Commands.lua
+Events.lua

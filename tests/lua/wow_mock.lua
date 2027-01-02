@@ -1,9 +1,10 @@
 -- Lightweight World of Warcraft (Forever / Lua 5.1) API mock harness for unit tests & benchmarks.
 local M = {}
 
-local function makeWidget()
+local function makeWidget(parent)
     local widget = {
         _shown = false,
+        _parent = parent,
         _attrs = {},
         _scripts = {},
         _events = {},
@@ -22,6 +23,7 @@ local function makeWidget()
             if key == "Show" then return function() self._shown = true end end
             if key == "Hide" then return function() self._shown = false end end
             if key == "IsShown" then return function() return self._shown end end
+            if key == "GetParent" then return function() return self._parent end end
             if key == "SetShown" then return function(_, v) self._shown = not not v end end
             if key == "SetAttribute" then return function(_, k, v) self._attrs[k] = v end end
             if key == "GetAttribute" then return function(_, k) return self._attrs[k] end end
@@ -158,8 +160,8 @@ function M.install(opts)
         end,
     }
 
-    _G.CreateFrame = function()
-        return makeWidget()
+    _G.CreateFrame = function(_, _, parent)
+        return makeWidget(parent)
     end
 
     _G.GetBuildInfo = function()
@@ -337,6 +339,26 @@ function M.install(opts)
     return state
 end
 
+function M.parseToc(tocPath)
+    local path = tocPath or "ForeverQuestXP.toc"
+    local fh, err = io.open(path, "r")
+    if not fh then
+        error("Failed to open TOC file '" .. tostring(path) .. "': " .. tostring(err))
+    end
+    local files = {}
+    for raw in fh:lines() do
+        local line = raw:gsub("\r$", ""):match("^%s*(.-)%s*$")
+        if line ~= "" and line:sub(1, 1) ~= "#" then
+            local normalized = line:gsub("\\", "/")
+            if normalized:lower():match("%.lua$") then
+                files[#files + 1] = normalized
+            end
+        end
+    end
+    fh:close()
+    return files
+end
+
 function M.loadAddon(files)
     local ns = {}
     for _, path in ipairs(files) do
@@ -347,6 +369,10 @@ function M.loadAddon(files)
         chunk("ForeverQuestXP", ns)
     end
     return ns
+end
+
+function M.loadAddonFromToc(tocPath)
+    return M.loadAddon(M.parseToc(tocPath))
 end
 
 return M

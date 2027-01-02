@@ -19,7 +19,7 @@ permissions:
 
 concurrency:
   group: verify-${{ github.workflow }}-${{ inputs.pr_number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   level1-static-analysis:
@@ -45,30 +45,76 @@ jobs:
         run: pip install --quiet ruff
 
       - name: Lua 5.1 syntax check (luac5.1 -p)
+        id: luac
         run: |
-          for f in *.lua; do
+          mapfile -t LUA_FILES < <(python3 scripts/verify/toc_utils.py --list-lua)
+          COUNT=0
+          for f in "${LUA_FILES[@]}"; do
             luac5.1 -p "$f"
             echo "  [OK] $f"
+            COUNT=$((COUNT + 1))
           done
+          echo "lua_files=$COUNT" >> "$GITHUB_OUTPUT"
 
       - name: Luacheck critical gate (globals, syntax, unreachable code)
-        run: luacheck *.lua --no-color --codes --ignore 2 3 581
+        id: luacheck_critical
+        run: |
+          mapfile -t LUA_FILES < <(python3 scripts/verify/toc_utils.py --list-lua)
+          luacheck "${LUA_FILES[@]}" --no-color --codes --ignore 2 3 581
 
       - name: Luacheck hygiene audit (advisory unused vars)
+        id: hygiene
         run: |
           set +e
-          OUTPUT=$(luacheck *.lua --no-color --codes --only 2 3 581 --formatter plain)
+          mapfile -t LUA_FILES < <(python3 scripts/verify/toc_utils.py --list-lua)
+          OUTPUT=$(luacheck "${LUA_FILES[@]}" --no-color --codes --only 2 3 581 --formatter plain)
           COUNT=$(printf "%s\n" "$OUTPUT" | grep -c "(W" || true)
           echo "Advisory Luacheck hygiene warnings: $COUNT"
+          echo "hygiene_warnings=$COUNT" >> "$GITHUB_OUTPUT"
           {
             echo "### L1: Statisk kodanalys"
-            echo "- \`luac5.1 -p\`: Pass"
+            echo "- \`luac5.1 -p\`: Pass (${#LUA_FILES[@]} TOC-filer)"
             echo "- \`luacheck\` (kritiska regler & WoW-globaler): Pass"
             echo "- \`luacheck\` kodhygien-varningar (ej blockerande): **$COUNT**"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Python Ruff static analysis
+        id: ruff
         run: ruff check mcp_server scripts tests
+
+      - name: Export L1 metrics JSON
+        if: always()
+        env:
+          LUA_FILES: ${{ steps.luac.outputs.lua_files || '0' }}
+          LUAC_OK: ${{ steps.luac.outcome == 'success' }}
+          LUACHECK_OK: ${{ steps.luacheck_critical.outcome == 'success' }}
+          HYGIENE_WARNINGS: ${{ steps.hygiene.outputs.hygiene_warnings || '' }}
+          RUFF_OK: ${{ steps.ruff.outcome == 'success' }}
+        run: |
+          mkdir -p metrics
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+
+          hygiene_raw = os.environ.get("HYGIENE_WARNINGS", "").strip()
+          payload = {
+              "level": "L1",
+              "lua_files_checked": int(os.environ.get("LUA_FILES", "0") or 0),
+              "luac_ok": os.environ.get("LUAC_OK") == "true",
+              "luacheck_critical_ok": os.environ.get("LUACHECK_OK") == "true",
+              "luacheck_hygiene_warnings": int(hygiene_raw) if hygiene_raw.isdigit() else None,
+              "ruff_ok": os.environ.get("RUFF_OK") == "true",
+          }
+          Path("metrics/l1.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+          PY
+
+      - name: Upload L1 metrics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: metrics-l1
+          path: metrics/l1.json
+          retention-days: 7
 
   level2-tests:
     name: "L2: Enhets- & regressionstester"
@@ -94,10 +140,63 @@ jobs:
         run: pip install --quiet pytest
 
       - name: Run Lua 5.1 unit & regression tests
-        run: lua5.1 tests/lua/run_lua_tests.lua
+        run: |
+          set -o pipefail
+          lua5.1 tests/lua/run_lua_tests.lua | tee /tmp/lua-tests.log
 
-      - name: Run Python MCP server tests
-        run: pytest tests/python/
+      - name: Run Python MCP & verification tests
+        run: pytest tests/python/ --junitxml=/tmp/pytest-junit.xml
+
+      - name: Export L2 metrics JSON
+        if: always()
+        run: |
+          mkdir -p metrics
+          python3 - <<'PY'
+          import json, re
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          lua_passed = lua_failed = 0
+          lua_log = Path("/tmp/lua-tests.log")
+          if lua_log.exists():
+              m = re.search(r"Lua test summary:\s*(\d+)\s+passed,\s*(\d+)\s+failed", lua_log.read_text(encoding="utf-8"))
+              if m:
+                  lua_passed, lua_failed = int(m.group(1)), int(m.group(2))
+
+          py_passed = py_failed = py_skipped = 0
+          junit = Path("/tmp/pytest-junit.xml")
+          if junit.exists():
+              root = ET.parse(junit).getroot()
+              suites = [root] if root.tag == "testsuite" else list(root.findall("testsuite"))
+              for s in suites:
+                  tests = int(s.attrib.get("tests", 0))
+                  failures = int(s.attrib.get("failures", 0))
+                  errors = int(s.attrib.get("errors", 0))
+                  skipped = int(s.attrib.get("skipped", 0))
+                  py_failed += failures + errors
+                  py_skipped += skipped
+                  py_passed += max(0, tests - failures - errors - skipped)
+
+          payload = {
+              "level": "L2",
+              "lua_passed": lua_passed,
+              "lua_failed": lua_failed,
+              "python_passed": py_passed,
+              "python_failed": py_failed,
+              "python_skipped": py_skipped,
+              "total_passed": lua_passed + py_passed,
+              "total_failed": lua_failed + py_failed,
+          }
+          Path("metrics/l2.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+          PY
+
+      - name: Upload L2 metrics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: metrics-l2
+          path: metrics/l2.json
+          retention-days: 7
 
   level3-security:
     name: "L3: Säkerhet, Secret Values & WoW Taint"
@@ -124,10 +223,22 @@ jobs:
         run: pip install --quiet ruff
 
       - name: Python security lint (Ruff Bandit rules)
+        id: bandit
         run: ruff check --select S mcp_server scripts
 
       - name: Run Security, WoW Forever Policy & Combat Taint Analyzer
-        run: python3 scripts/verify/check_security.py
+        if: always()
+        run: |
+          BANDIT_STATUS="${{ steps.bandit.outcome == 'success' && 'pass' || (steps.bandit.outcome == 'failure' && 'fail' || 'unknown') }}"
+          python3 scripts/verify/check_security.py --metrics-out metrics/l3.json --bandit-status "$BANDIT_STATUS"
+
+      - name: Upload L3 metrics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: metrics-l3
+          path: metrics/l3.json
+          retention-days: 7
 
   level4-architecture:
     name: "L4: Arkitektur & Repo-integritet"
@@ -145,7 +256,15 @@ jobs:
           python-version: "3.12"
 
       - name: Run Architecture & Repo Integrity Guardrails
-        run: python3 scripts/verify/check_architecture.py
+        run: python3 scripts/verify/check_architecture.py --metrics-out metrics/l4.json
+
+      - name: Upload L4 metrics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: metrics-l4
+          path: metrics/l4.json
+          retention-days: 7
 
   level5-performance:
     name: "L5: Prestanda & Minne"
@@ -168,7 +287,15 @@ jobs:
           python-version: "3.12"
 
       - name: Run Performance & Memory Benchmarks
-        run: python3 scripts/verify/check_performance.py
+        run: python3 scripts/verify/check_performance.py --metrics-out metrics/l5.json
+
+      - name: Upload L5 metrics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: metrics-l5
+          path: metrics/l5.json
+          retention-days: 7
 
   verification-summary:
     name: "Verification Summary"
@@ -179,9 +306,95 @@ jobs:
       - level3-security
       - level4-architecture
       - level5-performance
+    permissions:
+      contents: read
+      pull-requests: write
     runs-on: ubuntu-latest
     steps:
-      - name: Publish multi-level verification summary
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.pr_number != '' && format('refs/pull/{0}/merge', inputs.pr_number) || '' }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download verification metrics
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: metrics-l*
+          path: downloaded-metrics
+
+      - name: Generate Job Summary & PR report
+        env:
+          L1: ${{ needs.level1-static-analysis.result }}
+          L2: ${{ needs.level2-tests.result }}
+          L3: ${{ needs.level3-security.result }}
+          L4: ${{ needs.level4-architecture.result }}
+          L5: ${{ needs.level5-performance.result }}
+          REPO: ${{ github.repository }}
+          COMMIT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          REF_NAME: ${{ github.head_ref || github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          mkdir -p downloaded-metrics
+          python3 scripts/verify/generate_report.py \
+            --metrics-dir downloaded-metrics \
+            --l1-result "$L1" \
+            --l2-result "$L2" \
+            --l3-result "$L3" \
+            --l4-result "$L4" \
+            --l5-result "$L5" \
+            --repo "$REPO" \
+            --sha "$COMMIT_SHA" \
+            --ref-name "$REF_NAME" \
+            --event-name "$EVENT_NAME" \
+            --run-id "$RUN_ID" \
+            --run-number "$RUN_NUMBER" \
+            --summary-out "$GITHUB_STEP_SUMMARY" \
+            --pr-comment-out /tmp/pr-comment.md
+
+      - name: Post or update sticky PR comment
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require("fs");
+            const marker = "<!-- foreverquestxp-verify-report -->";
+            const body = fs.readFileSync("/tmp/pr-comment.md", "utf8");
+            try {
+              const comments = await github.paginate(github.rest.issues.listComments, {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                per_page: 100,
+              });
+              const existing = comments.find((c) => c.body && c.body.includes(marker));
+              if (existing) {
+                await github.rest.issues.updateComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  comment_id: existing.id,
+                  body,
+                });
+              } else {
+                await github.rest.issues.createComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: context.issue.number,
+                  body,
+                });
+              }
+            } catch (err) {
+              core.warning(`Could not post sticky PR comment: ${err.message}`);
+            }
+
+      - name: Enforce multi-level verification gate
         env:
           L1: ${{ needs.level1-static-analysis.result }}
           L2: ${{ needs.level2-tests.result }}
@@ -189,27 +402,89 @@ jobs:
           L4: ${{ needs.level4-architecture.result }}
           L5: ${{ needs.level5-performance.result }}
         run: |
-          icon() {
-            case "$1" in
-              success) echo "✅ Pass" ;;
-              skipped) echo "⏭️ Skipped" ;;
-              *)       echo "❌ $1" ;;
-            esac
-          }
-          {
-            echo "## ForeverQuestXP — Flerstegsverifiering (WoW: Forever 16001)"
-            echo ""
-            echo "| Nivå | Kontroll | Resultat |"
-            echo "| :--- | :--- | :--- |"
-            echo "| **Nivå 1** | Statisk kodanalys (\`luac5.1\`, \`luacheck\`, \`ruff\`) | $(icon "$L1") |"
-            echo "| **Nivå 2** | Enhets-, regression- & Secret Value-tester (Lua 5.1 + Pytest MCP) | $(icon "$L2") |"
-            echo "| **Nivå 3** | Säkerhet, Secret Values & Taint (\`wow-secret-lint\`, Bandit, CombatLockdown, Forever-regler) | $(icon "$L3") |"
-            echo "| **Nivå 4** | Arkitektur & Repo-integritet (TOC 16001, Namespace, Deploy, Version) | $(icon "$L4") |"
-            echo "| **Nivå 5** | Prestanda & Minne (Lua & MCP benchmarks, Event throttling) | $(icon "$L5") |"
-          } >> "$GITHUB_STEP_SUMMARY"
-
           if [ "$L1" != "success" ] || [ "$L2" != "success" ] || [ "$L3" != "success" ] || [ "$L4" != "success" ] || [ "$L5" != "success" ]; then
             echo "One or more verification levels failed."
             exit 1
           fi
           echo "All 5 verification levels passed!"
+
+  publish-dashboard:
+    name: "Publish CI Dashboard & Badges (main)"
+    if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.pr_number == ''))
+    needs:
+      - level1-static-analysis
+      - level2-tests
+      - level3-security
+      - level4-architecture
+      - level5-performance
+      - verification-summary
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download verification metrics
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: metrics-l*
+          path: downloaded-metrics
+
+      - name: Fetch previous dashboard history from gh-pages
+        run: |
+          mkdir -p _prev
+          if git fetch --depth=1 origin gh-pages 2>/dev/null; then
+            git show FETCH_HEAD:history.json > _prev/history.json 2>/dev/null || true
+          fi
+
+      - name: Build static dashboard & Shields.io badge JSONs
+        env:
+          L1: ${{ needs.level1-static-analysis.result }}
+          L2: ${{ needs.level2-tests.result }}
+          L3: ${{ needs.level3-security.result }}
+          L4: ${{ needs.level4-architecture.result }}
+          L5: ${{ needs.level5-performance.result }}
+          REPO: ${{ github.repository }}
+          COMMIT_SHA: ${{ github.sha }}
+          REF_NAME: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_NUMBER: ${{ github.run_number }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          mkdir -p downloaded-metrics
+          HISTORY_ARG=""
+          if [ -s _prev/history.json ]; then
+            HISTORY_ARG="--history-in _prev/history.json"
+          fi
+          python3 scripts/verify/generate_report.py \
+            --metrics-dir downloaded-metrics \
+            --l1-result "$L1" \
+            --l2-result "$L2" \
+            --l3-result "$L3" \
+            --l4-result "$L4" \
+            --l5-result "$L5" \
+            --repo "$REPO" \
+            --sha "$COMMIT_SHA" \
+            --ref-name "$REF_NAME" \
+            --event-name "$EVENT_NAME" \
+            --run-id "$RUN_ID" \
+            --run-number "$RUN_NUMBER" \
+            --commit-message "$COMMIT_MSG" \
+            --site-out _site \
+            $HISTORY_ARG
+
+      - name: Deploy dashboard & badges to gh-pages
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_branch: gh-pages
+          publish_dir: ./_site
+          commit_message: "ci(dashboard): update verification metrics for ${{ github.sha }}"

@@ -9,7 +9,10 @@ import sys
 from pathlib import Path
 from typing import List, Tuple
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import toc_utils  # noqa: E402
+
+REPO_ROOT = toc_utils.REPO_ROOT
 
 
 def _run_step(label: str, cmd: List[str]) -> bool:
@@ -24,7 +27,7 @@ def _run_step(label: str, cmd: List[str]) -> bool:
 
 
 def main() -> int:
-    lua_files = sorted(p.name for p in REPO_ROOT.glob("*.lua"))
+    lua_files = toc_utils.get_toc_lua_files()
     steps: List[Tuple[str, List[str], str]] = [
         ("L1: Lua 5.1 syntax check (luac5.1 -p)", ["luac5.1", "-p", *lua_files], "luac5.1"),
         (

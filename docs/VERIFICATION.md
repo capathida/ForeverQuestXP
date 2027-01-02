@@ -13,7 +13,7 @@ Varje PR och push till `main` kör [`.github/workflows/verify.yml`](../.github/w
 | **L1 — Statisk kodanalys** | Lua 5.1-syntax, globala variabler, onåbar kod, Python-lint | `luac5.1 -p`, `luacheck`, `ruff` |
 | **L2 — Enhets-, regression- & Secret Value-tester** | XP-kurvor, HUD-rollover, CombatLockdown, MCP-server + **WoW Forever Secret Values runtime-simulering** (`secretwrap`, `C_Secrets`, hemliga auror/cooldowns/identitet/loot-chatt) | `lua5.1 tests/lua/run_lua_tests.lua`, `pytest tests/python/` |
 | **L3 — Säkerhet, Secret Values & WoW Taint** | Full dataflödesanalys av Midnight/Forever Secret Values (`--strict --conditional=warn`), förbjudna API:er (`COMBAT_LOG_EVENT_UNFILTERED`, `ReloadUI`, borttagna tooltip-hooks, `GetBuildInfo >= 100000`-fällan), Blizzard Add-On Policy, CombatLockdown-guards, MCP read-only AST & Bandit | `Booyaka101/wow-secret-lint`, `ruff --select S`, `scripts/verify/check_security.py` |
-| **L4 — Arkitektur & Repo-integritet** | `## Interface: 16001`, TOC-headers & laddningsordning, `local ..., ns = ...`, `deploy.ps1`-synk, versionskonsistens, modulstorlekar, Markdown-länkar | `scripts/verify/check_architecture.py` |
+| **L4 — Arkitektur & Repo-integritet** | `## Interface: 16001`, TOC-headers & strikt lagerordning (`Core/Init.lua` → `Events.lua`), `local ..., ns = ...`, `deploy.ps1`-synk, versionskonsistens, modulstorlekar (`≤ 1 000` varning / `1 500` tak, se [`ARCHITECTURE.md`](ARCHITECTURE.md)), Markdown-länkar | `scripts/verify/check_architecture.py` |
 | **L5 — Prestanda & Minne** | Lua 5.1-mikrobenchmarks (tid & GC-minne), MCP-parser (~500 KB snapshot), `C_Timer`-throttling och `OnUpdate`-audit | `scripts/verify/check_performance.py`, `tests/lua/bench_lua.lua` |
 
 ### Kör hela verifieringen lokalt
