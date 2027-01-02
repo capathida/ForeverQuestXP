@@ -168,8 +168,8 @@ def _render_details_sections(level_metrics: Dict[str, Optional[Dict[str, Any]]])
 
     l4 = level_metrics.get("L4")
     if l4 and l4.get("modules"):
-        warn_t = int(l4.get("warn_loc_threshold", 1500))
-        max_c = int(l4.get("max_loc_ceiling", 4000))
+        warn_t = int(l4.get("warn_loc_threshold", 1000))
+        max_c = int(l4.get("max_loc_ceiling", 1500))
         lines = [
             "<details>",
             f"<summary><b>L4: Modulstorlekar (LOC mot varning {warn_t} / tak {max_c})</b></summary>",
@@ -392,8 +392,8 @@ def build_history_entry(
             "total_loc": int(l4.get("total_loc", 0)),
             "max_loc": int(l4.get("max_loc", 0)),
             "max_loc_module": str(l4.get("max_loc_module", "")),
-            "warn_loc_threshold": int(l4.get("warn_loc_threshold", 1500)),
-            "max_loc_ceiling": int(l4.get("max_loc_ceiling", 4000)),
+            "warn_loc_threshold": int(l4.get("warn_loc_threshold", 1000)),
+            "max_loc_ceiling": int(l4.get("max_loc_ceiling", 1500)),
             "modules": l4.get("modules") or [],
             "errors_count": int(l4.get("errors_count", 0)),
             "warnings_count": int(l4.get("warnings_count", 0)),
@@ -916,8 +916,8 @@ DASHBOARD_HTML_TEMPLATE = """<!DOCTYPE html>
       );
 
       const modules = [...(l4.modules || [])].sort((a, b) => (b.loc || 0) - (a.loc || 0));
-      const warnT = l4.warn_loc_threshold || 1500;
-      const maxC = l4.max_loc_ceiling || 4000;
+      const warnT = l4.warn_loc_threshold || 1000;
+      const maxC = l4.max_loc_ceiling || 1500;
       const warnPct = Math.min(100, (warnT / maxC) * 100);
       document.getElementById("module-bars").innerHTML = modules.length
         ? modules.map((m) => {
