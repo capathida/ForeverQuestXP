@@ -1,13 +1,13 @@
 {
-  "timestamp": "2027-01-02T08:46:13Z",
+  "timestamp": "2027-01-02T08:59:14Z",
   "repo": "capathida/ForeverQuestXP",
-  "sha": "eb2531f9e5a32f4a7d513d2716435ccec6b3b899",
-  "short_sha": "eb2531f",
+  "sha": "fdc92e40e3afe98b7a89ee71b6acc96f64db9f0d",
+  "short_sha": "fdc92e4",
   "ref_name": "main",
   "event_name": "push",
-  "run_id": "53274014220",
-  "run_number": "68",
-  "commit_message": "docs: add GitHub Copilot custom instructions (#50)",
+  "run_id": "53275264560",
+  "run_number": "71",
+  "commit_message": "docs: update copilot-instructions for v0.17.0 architecture (#51)",
   "version": "0.17.0",
   "passed_levels": 5,
   "total_levels": 5,
@@ -293,7 +293,7 @@
       {
         "name": "Core XP scaling & decay (50k ops)",
         "ok": true,
-        "ms": 78.79,
+        "ms": 78.64,
         "budget_ms": 500,
         "mem_kb": 0.0,
         "budget_kb": 128
@@ -301,7 +301,7 @@
       {
         "name": "Core distance & travel formatting (50k ops)",
         "ok": true,
-        "ms": 99.35,
+        "ms": 101.95,
         "budget_ms": 800,
         "mem_kb": 0.0,
         "budget_kb": 128
@@ -309,7 +309,7 @@
       {
         "name": "HUD XP sync & rolling buckets (5k ops)",
         "ok": true,
-        "ms": 33.94,
+        "ms": 34.35,
         "budget_ms": 800,
         "mem_kb": 65.6,
         "budget_kb": 256
@@ -317,13 +317,13 @@
     ],
     "mcp": {
       "payload_kb": 174.9,
-      "parse_ms": 20.32,
+      "parse_ms": 20.5,
       "parse_budget_ms": 100.0,
       "peak_mem_mb": 1.53,
       "mem_budget_mb": 32.0,
       "parse_ok": true,
-      "tool_avg_ms": 20.96,
-      "tool_sweep_ms": 188.68,
+      "tool_avg_ms": 20.41,
+      "tool_sweep_ms": 183.7,
       "tool_budget_ms": 100.0,
       "tool_ok": true
     },
