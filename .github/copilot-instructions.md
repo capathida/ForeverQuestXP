@@ -13,7 +13,10 @@ Start with `docs/ARCHITECTURE.md` for the full domain map and which 1–2 files 
   4. `UI/` — `UI/Widgets.lua`, `UI/Dialogs.lua`, `UI/Minimap.lua`, `UI/Frame.lua` (Tab Registry via `UI.RegisterTab`), `UI/Tab*.lua` (9 independent tabs)
   5. Bootstrap — `Commands.lua` (`/fqxp` commands), `Events.lua` *(last, central event dispatch)*
 - **Python MCP Server & Tooling:** `mcp_server/foreverquestxp_mcp.py` (read-only SavedVariables reader), `scripts/verify/` (L1–L5 guardrails), `scripts/versioning/bump_version.py` (SemVer automation), `tests/lua/`, and `tests/python/`.
-- **Language convention:** Keep all user-facing UI strings, chat messages, slash-command help, and user documentation (`README.md`, `docs/*.md`) in **Swedish**. Code identifiers and verification scripts follow existing conventions.
+- **Language convention:**
+  - **English** is the primary language for Pull Requests, GitHub issues, repository templates, developer docs (`docs/ARCHITECTURE.md`, `docs/VERIFICATION.md`, `docs/VERSIONING.md`), and primary user documentation (`README.md`, `docs/en/*.md`).
+  - Keep **Swedish** user-facing companion documentation (`README.sv.md`, `docs/sv/*.md`) in sync whenever user-facing features, commands, or MCP setup instructions change.
+  - Keep existing in-game WoW addon UI strings, chat messages, and slash-command help in **Swedish** for now (single-language addon until in-game localization is introduced; see #60). Code identifiers and verification scripts follow existing conventions.
 
 ---
 
@@ -48,8 +51,8 @@ Start with `docs/ARCHITECTURE.md` for the full domain map and which 1–2 files 
 - **Strict layer boundaries:** Dependency direction is `Core/` → `Data/` → `Modules/` → `UI/` → `Commands.lua` / `Events.lua`. Domain modules in `Modules/*` must not call `UI/Tab*.lua` directly; wire cross-domain events in `Events.lua`. Register tabs via `UI.RegisterTab` in `UI/Frame.lua`.
 - **TOC & deployment:** Every addon `.lua` file must be listed in `ForeverQuestXP.toc` in valid layer order (`Core/Init.lua` first, `Events.lua` last). `deploy.ps1` reads `ForeverQuestXP.toc` dynamically and recreates subdirectories automatically.
 - **Module size budget (enforced in L4 CI):** Keep every Lua file ≤ **1,000 LOC** (warning threshold); hard ceiling is **1,500 LOC**.
-- **Automatic SemVer versioning (`docs/VERSIONING.md`):** Use **Conventional Commits** for PR titles (`feat:`, `fix:`, `perf:`, `refactor:`, `docs:`, `chore:`, `ci:`, `test:`). Do not manually bump version numbers in normal PRs — CI updates `ForeverQuestXP.toc`, `Core/Init.lua` (`ns.VERSION`), `mcp_server/foreverquestxp_mcp.py` (`SERVER_VERSION`), `README.md`, `docs/FEATURES.md`, and `CHANGELOG.md` automatically on merge via `scripts/versioning/bump_version.py`.
-- **Docs integrity:** Keep all relative Markdown and image links in `README.md` and `docs/*.md` valid.
+- **Automatic SemVer versioning (`docs/VERSIONING.md`):** Use **Conventional Commits** for PR titles (`feat:`, `fix:`, `perf:`, `refactor:`, `docs:`, `chore:`, `ci:`, `test:`). Do not manually bump version numbers in normal PRs — CI updates `ForeverQuestXP.toc`, `Core/Init.lua` (`ns.VERSION`), `mcp_server/foreverquestxp_mcp.py` (`SERVER_VERSION`), `README.md`, `README.sv.md`, `docs/en/FEATURES.md`, `docs/sv/FEATURES.md`, and `CHANGELOG.md` automatically on merge via `scripts/versioning/bump_version.py`.
+- **Docs integrity:** Keep all relative Markdown and image links in `README.md`, `README.sv.md`, `docs/*.md`, `docs/en/*.md`, and `docs/sv/*.md` valid, and maintain file parity between `docs/en/` and `docs/sv/`.
 
 ---
 

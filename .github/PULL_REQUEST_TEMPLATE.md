@@ -1,32 +1,32 @@
-## Sammanfattning
+## Summary
 
-<!-- Beskriv kort vad denna PR ändrar och varför. -->
+<!-- Briefly describe what this PR changes and why. -->
 
-## Relaterad issue
+## Related Issue
 
-<!-- Använd t.ex. "Closes #12" eller "Relates to #4" -->
+<!-- Use e.g. "Closes #12" or "Relates to #4" -->
 - 
 
-## Typ av ändring
+## Type of Change
 
-<!-- PR-titeln styr automatisk SemVer enligt docs/VERSIONING.md (ändra inte versionsnummer manuellt). -->
-- [ ] `feat:` Ny funktion (`minor`)
-- [ ] `fix:` Buggfix (`patch`)
-- [ ] `perf:` / `refactor:` Prestanda eller kodstruktur (`patch`)
-- [ ] `docs:` / `ci:` / `chore:` / `test:` Dokumentation, CI, tester eller underhåll (ingen bump)
-- [ ] Breaking change (`!:` eller `BREAKING CHANGE:` — `major`)
+<!-- The PR title controls automatic SemVer per docs/VERSIONING.md (do not bump version numbers manually). -->
+- [ ] `feat:` New feature (`minor`)
+- [ ] `fix:` Bug fix (`patch`)
+- [ ] `perf:` / `refactor:` Performance or code structure improvement (`patch`)
+- [ ] `docs:` / `ci:` / `chore:` / `test:` Documentation, CI, tests, or maintenance (no bump)
+- [ ] Breaking change (`!:` or `BREAKING CHANGE:` — `major`)
 
-## Checklista
+## Checklist
 
-- [ ] PR-titeln följer Conventional Commits och inga versionsnummer har bumpats manuellt (sköts av `version-bump.yml`).
-- [ ] Full verifiering har körts lokalt (`python3 scripts/verify/run_all.py`) eller via CI utan fel.
-- [ ] **Lua / WoW Forever (`16001`)** *(om tillämpligt)*:
-  - [ ] Nya/flyttade `.lua`-filer ligger i `ForeverQuestXP.toc` i korrekt lagerordning (`Core/` → `Data/` → `Modules/` → `UI/` → `Commands.lua` → `Events.lua`).
-  - [ ] Moduler håller sig inom storleksbudget (≤ 1 000 LOC) och följer Lua 5.1.
-  - [ ] Eventuella *Secret Values* är skyddade (`issecretvalue` / `canaccessvalue` / `C_Secrets`) och `:SetAttribute` skyddas av `InCombatLockdown()`.
-- [ ] **Python / MCP** *(om tillämpligt)*: `mcp_server/foreverquestxp_mcp.py` är fortsatt strikt read-only och `pytest tests/python/` passerar.
-- [ ] **Dokumentation** *(om tillämpligt)*: `README.md` / `docs/*.md` har uppdaterats och relativa länkar fungerar.
+- [ ] PR title follows Conventional Commits and no version numbers were bumped manually (handled by `version-bump.yml`).
+- [ ] Full verification suite passed locally (`python3 scripts/verify/run_all.py`) or in CI without errors.
+- [ ] **Lua / WoW Forever (`16001`)** *(if applicable)*:
+  - [ ] New/moved `.lua` files are listed in `ForeverQuestXP.toc` in valid layer order (`Core/` → `Data/` → `Modules/` → `UI/` → `Commands.lua` → `Events.lua`).
+  - [ ] Modules stay within the size budget (≤ 1,000 LOC) and strictly follow Lua 5.1.
+  - [ ] Potentially *Secret Values* are guarded (`issecretvalue` / `canaccessvalue` / `C_Secrets`) and `:SetAttribute` is guarded by `InCombatLockdown()`.
+- [ ] **Python / MCP** *(if applicable)*: `mcp_server/foreverquestxp_mcp.py` remains strictly read-only and `pytest tests/python/` passes.
+- [ ] **Documentation** *(if applicable)*: Bilingual user docs (`README.md` / `README.sv.md` and `docs/en/*.md` / `docs/sv/*.md`) and/or developer docs (`docs/*.md`) are updated in sync and all relative links are valid.
 
-## Testning
+## Testing
 
-<!-- Beskriv kort hur ändringen verifierats (lokala tester, in-game i WoW Forever, MCP-klient, etc.). -->
+<!-- Briefly describe how the change was verified (local tests, in-game in WoW Forever, MCP client, etc.). -->

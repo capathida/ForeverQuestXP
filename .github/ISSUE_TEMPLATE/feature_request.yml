@@ -1,48 +1,48 @@
-name: Förbättringsförslag
-description: Föreslå en ny funktion, prestandaförbättring eller annan ändring i ForeverQuestXP.
+name: Feature Request
+description: Propose a new feature, performance improvement, or other change in ForeverQuestXP.
 title: "feat: "
 labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
       value: |
-        Beskriv idén eller problemet du vill lösa — stort som smått!
+        Describe the idea or problem you want to solve — big or small!
 
   - type: dropdown
     id: area
     attributes:
-      label: Område
-      description: Vilken del av projektet berörs?
+      label: Area
+      description: Which part of the project does this affect?
       options:
         - WoW Addon — Core / Quests / Gear / Professions / Combat (Lua)
-        - WoW Addon — UI / Flikar / Pally Coach HUD
-        - MCP-server (Python)
-        - CI / Verifiering / Release-flöde
-        - Dokumentation
+        - WoW Addon — UI / Tabs / Pally Coach HUD
+        - MCP Server (Python)
+        - CI / Verification / Release Pipeline
+        - Documentation
     validations:
       required: true
 
   - type: textarea
     id: problem
     attributes:
-      label: Problem eller behov
-      description: Vad saknas eller kan bli bättre idag?
-      placeholder: Beskriv situationen i spelet, i MCP-flödet eller i utvecklingspipelinen.
+      label: Problem or Need
+      description: What is missing or could be improved today?
+      placeholder: Describe the situation in-game, in the MCP workflow, or in the development pipeline.
     validations:
       required: true
 
   - type: textarea
     id: solution
     attributes:
-      label: Föreslagen lösning
-      description: Hur tänker du att det borde fungera?
+      label: Proposed Solution
+      description: How do you envision this working?
     validations:
       required: true
 
   - type: textarea
     id: context
     attributes:
-      label: Övrigt / avgränsningar
-      description: Eventuella tankar kring WoW Forever (16001), taint/Secret Values, bakåtkompatibilitet eller relaterade issues.
+      label: Additional Context / Constraints
+      description: Any thoughts regarding WoW Forever (16001), taint/Secret Values, backwards compatibility, or related issues.
     validations:
       required: false

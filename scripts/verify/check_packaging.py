@@ -43,6 +43,7 @@ FORBIDDEN_LEAK_PREFIXES: Tuple[str, ...] = (
     ".pkgmeta",
     "CHANGELOG.md",
     "README.md",
+    "README.sv.md",
     "deploy.ps1",
     "docs",
     "mcp_server",

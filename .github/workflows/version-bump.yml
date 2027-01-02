@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       bump_level:
-        description: "Manuell version-bump (major, minor, patch)"
+        description: "Manual version bump (major, minor, patch)"
         required: true
         type: choice
         options:
@@ -15,10 +15,10 @@ on:
           - minor
           - major
       reason:
-        description: "Anledning / changelog-beskrivning"
+        description: "Reason / changelog description"
         required: false
         type: string
-        default: "Manuell versionsuppdatering"
+        default: "Manual version update"
 
 permissions:
   contents: read
@@ -168,14 +168,26 @@ jobs:
           if [ -f "Core/Init.lua" ]; then
             CORE_VERSION_FILE="Core/Init.lua"
           fi
-          git add ForeverQuestXP.toc "$CORE_VERSION_FILE" mcp_server/foreverquestxp_mcp.py README.md docs/FEATURES.md CHANGELOG.md
+          VERSION_FILES=(
+            ForeverQuestXP.toc
+            "$CORE_VERSION_FILE"
+            mcp_server/foreverquestxp_mcp.py
+            README.md
+            CHANGELOG.md
+          )
+          for opt_file in README.sv.md docs/en/FEATURES.md docs/sv/FEATURES.md docs/FEATURES.md; do
+            if [ -f "$opt_file" ]; then
+              VERSION_FILES+=("$opt_file")
+            fi
+          done
+          git add "${VERSION_FILES[@]}"
           git commit -m "$PR_TITLE"
           HEAD_SHA="$(git rev-parse HEAD)"
 
-          # 1. Direkt-push till main (utan separat Release-PR) när RELEASE_BOT_TOKEN har bypass på Protect main
+          # 1. Direct push to main (without a separate Release PR) when RELEASE_BOT_TOKEN bypasses branch protection
           if [ "$HAS_BOT_TOKEN" = "true" ] && [ -z "$EXISTING_PR" ]; then
             if git push origin HEAD:main; then
-              echo "Direkt-push till main lyckades (${HEAD_SHA}) – ingen separat Release-PR behövs!"
+              echo "Direct push to main succeeded (${HEAD_SHA}) — no separate Release PR needed!"
 
               if ! git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
                 git tag -a "$TAG" "$HEAD_SHA" -m "ForeverQuestXP ${TAG}"
@@ -191,10 +203,10 @@ jobs:
 
               {
                 echo ""
-                echo "### ✅ Publicerad direkt på \`main\`: \`${TAG}\`"
-                echo "- **Commit:** \`${HEAD_SHA:0:7}\` (ingen separat Release-PR)"
-                echo "- **Git-tagg & GitHub Release:** \`${TAG}\`"
-                echo "- **Post-merge CI & Dashboard:** triggas automatiskt av \`RELEASE_BOT_TOKEN\`"
+                echo "### ✅ Published directly to \`main\`: \`${TAG}\`"
+                echo "- **Commit:** \`${HEAD_SHA:0:7}\` (no separate Release PR)"
+                echo "- **Git tag & GitHub Release:** \`${TAG}\`"
+                echo "- **Post-merge CI & Dashboard:** triggered automatically via \`RELEASE_BOT_TOKEN\`"
               } >> "$GITHUB_STEP_SUMMARY"
 
               echo "direct_pushed=true" >> "$GITHUB_OUTPUT"
@@ -202,11 +214,11 @@ jobs:
               echo "head_sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
               exit 0
             else
-              echo "Direkt-push till main avvisades av ruleset – faller tillbaka till Release-PR med Auto-Merge."
+              echo "Direct push to main was rejected by ruleset — falling back to Release PR with Auto-Merge."
             fi
           fi
 
-          # 2. Fallback: Release-PR på chore/release-auto-bump med Auto-Merge
+          # 2. Fallback: Release PR on chore/release-auto-bump with Auto-Merge
           git checkout -B "$RELEASE_BRANCH"
           git push --force origin "$RELEASE_BRANCH"
 
@@ -221,7 +233,7 @@ jobs:
           gh pr edit "$PR_NUM" --add-label release || true
 
           if [ "$HAS_BOT_TOKEN" != "true" ]; then
-            echo "::warning::Secret RELEASE_BOT_TOKEN saknas – fallback till GITHUB_TOKEN kan leda till action_required på Release-PR #$PR_NUM och uteblivna post-merge-triggers. Se docs/VERSIONING.md."
+            echo "::warning::Secret RELEASE_BOT_TOKEN is missing — falling back to GITHUB_TOKEN may leave Release PR #$PR_NUM waiting for approval and skip post-merge triggers. See docs/VERSIONING.md."
             gh workflow run verify.yml --ref "$RELEASE_BRANCH" || true
           fi
 
@@ -229,7 +241,7 @@ jobs:
           if gh pr merge "$PR_NUM" --auto --squash --delete-branch; then
             echo "auto_merge_enabled=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::Kunde inte aktivera Auto-Merge på Release-PR #$PR_NUM. Kontrollera att 'Allow auto-merge' och 'Allow GitHub Actions to create and approve pull requests' är aktiverade i repo-inställningarna."
+            echo "::warning::Could not enable Auto-Merge on Release PR #$PR_NUM. Verify that 'Allow auto-merge' and 'Allow GitHub Actions to create and approve pull requests' are enabled in repository settings."
             echo "auto_merge_enabled=false" >> "$GITHUB_OUTPUT"
           fi
 
@@ -249,7 +261,7 @@ jobs:
           TAG="v${NEW_VERSION}"
           MERGE_SHA=""
 
-          echo "Väntar på att Verification Summary ska passera och Auto-Merge ska slå ihop PR #${PR_NUM}..."
+          echo "Waiting for Verification Summary to pass and Auto-Merge to merge PR #${PR_NUM}..."
           for i in $(seq 1 36); do
             sleep 10
             PR_STATE_JSON="$(gh pr view "$PR_NUM" --json state,headRefOid,mergeCommit)"
@@ -257,15 +269,15 @@ jobs:
             CUR_HEAD="$(printf '%s' "$PR_STATE_JSON" | jq -r '.headRefOid')"
             if [ "$STATE" = "MERGED" ]; then
               MERGE_SHA="$(printf '%s' "$PR_STATE_JSON" | jq -r '.mergeCommit.oid')"
-              echo "Release-PR #${PR_NUM} är mergad (${MERGE_SHA})!"
+              echo "Release PR #${PR_NUM} merged (${MERGE_SHA})!"
               break
             fi
             if [ "$STATE" != "OPEN" ]; then
-              echo "Release-PR #${PR_NUM} har status ${STATE}; avbryter väntan."
+              echo "Release PR #${PR_NUM} has state ${STATE}; stopping wait."
               break
             fi
             if [ "$CUR_HEAD" != "$EXPECTED_HEAD_SHA" ]; then
-              echo "Ny commit pushades till Release-PR #${PR_NUM}; överlåter hantering till den nyare körningen."
+              echo "New commit pushed to Release PR #${PR_NUM}; handing off to the newer run."
               break
             fi
           done
@@ -273,7 +285,7 @@ jobs:
           if [ -z "$MERGE_SHA" ] || [ "$MERGE_SHA" = "null" ]; then
             {
               echo ""
-              echo "> ⏳ Release-PR #${PR_NUM} är öppen och väntar på merge. Git-tagg \`${TAG}\` och GitHub Release skapas automatiskt när den mergas."
+              echo "> ⏳ Release PR #${PR_NUM} is open and waiting to merge. Git tag \`${TAG}\` and GitHub Release will be created automatically once merged."
             } >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
@@ -298,9 +310,9 @@ jobs:
 
           {
             echo ""
-            echo "### ✅ Publicerad: \`${TAG}\`"
-            echo "- **Release-PR:** #${PR_NUM} (auto-mergad)"
-            echo "- **Git-tagg & GitHub Release:** \`${TAG}\`"
+            echo "### ✅ Published: \`${TAG}\`"
+            echo "- **Release PR:** #${PR_NUM} (auto-merged)"
+            echo "- **Git tag & GitHub Release:** \`${TAG}\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
   publish-release-on-manual-merge:
