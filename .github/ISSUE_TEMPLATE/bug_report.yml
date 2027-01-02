@@ -1,0 +1,62 @@
+name: Buggrapport
+description: Rapportera ett fel i WoW-addonet, Pally Coach HUD, MCP-servern eller CI.
+title: "fix: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Tack för att du rapporterar en bugg! Fyll gärna i så mycket information som möjligt så att problemet går lätt att återskapa.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Område
+      description: Vilken del av ForeverQuestXP gäller felet?
+      options:
+        - WoW Addon — Core / Quests / Gear / Professions / Combat (Lua)
+        - WoW Addon — UI / Flikar / Pally Coach HUD
+        - MCP-server (Python)
+        - CI / Verifiering / Release-flöde
+        - Dokumentation
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Beskrivning av felet
+      description: Vad händer och vad borde hända istället?
+      placeholder: T.ex. "/fqxp öppnar inte fönstret i strid" eller "MCP-verktyget returnerar fel teckenkodning för å/ä/ö".
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steg för att återskapa
+      description: Hur framkallar man problemet?
+      placeholder: |
+        1. Logga in med ...
+        2. Öppna /fqxp → fliken ...
+        3. Klicka på ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Felmeddelanden / Lua-stacktrace / loggar
+      description: Klistra gärna in eventuella BugSack-fel, taint-loggar eller Python-tracebacks.
+      render: text
+    validations:
+      required: false
+
+  - type: input
+    id: version
+    attributes:
+      label: Addon- / MCP-version & miljö
+      description: T.ex. v0.17.1, WoW Forever (16001), Questie-version, Python-version.
+      placeholder: v0.17.1 / WoW Forever 16001
+    validations:
+      required: false
