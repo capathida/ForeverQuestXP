@@ -63,8 +63,16 @@ jobs:
       - name: Luacheck critical gate (globals, syntax, unreachable code)
         id: luacheck_critical
         run: |
+          set +e
           mapfile -t LUA_FILES < <(python3 scripts/verify/toc_utils.py --list-lua)
-          luacheck "${LUA_FILES[@]}" --no-color --codes --ignore 2 3 581
+          OUTPUT=$(luacheck "${LUA_FILES[@]}" --no-color --codes --ignore 2 3 581 --formatter plain)
+          RC=$?
+          set -e
+          if [ -n "$OUTPUT" ]; then
+            printf "%s\n" "$OUTPUT"
+            printf "%s\n" "$OUTPUT" | python3 scripts/verify/gha_annotations.py luacheck --level error
+          fi
+          exit "$RC"
 
       - name: Luacheck hygiene audit & diff-based PR gate
         id: hygiene
@@ -98,7 +106,7 @@ jobs:
 
       - name: Python Ruff static analysis
         id: ruff
-        run: ruff check mcp_server scripts tests
+        run: ruff check --output-format=github mcp_server scripts tests
 
       - name: Export L1 metrics JSON
         if: always()
@@ -142,6 +150,9 @@ jobs:
   level2-tests:
     name: "L2: Enhets-, integration- & täckningstester"
     needs: level1-static-analysis
+    permissions:
+      contents: read
+      checks: write
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -160,22 +171,45 @@ jobs:
           python-version: "3.12"
 
       - name: Install Pytest & pytest-cov
+        id: install_pytest
         run: pip install --quiet pytest pytest-cov
 
       - name: Run Lua 5.1 unit, regression & integration tests
         run: |
+          mkdir -p test-results
           set -o pipefail
-          lua5.1 tests/lua/run_lua_tests.lua | tee /tmp/lua-tests.log
+          lua5.1 tests/lua/run_lua_tests.lua --junit-xml test-results/lua-junit.xml | tee /tmp/lua-tests.log
 
       - name: Run Python MCP & verification tests with coverage
+        if: ${{ !cancelled() && steps.install_pytest.outcome == 'success' }}
         run: |
-          mkdir -p coverage
+          mkdir -p coverage test-results
           pytest tests/python/ \
-            --junitxml=/tmp/pytest-junit.xml \
+            --junitxml=test-results/pytest-junit.xml \
             --cov=mcp_server \
             --cov-report=term-missing \
             --cov-report=json:/tmp/python-cov.json \
             --cov-report=xml:coverage/mcp-coverage.xml
+
+      - name: Publish Lua 5.1 test report (Checks)
+        if: always() && hashFiles('test-results/lua-junit.xml') != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        continue-on-error: true
+        uses: dorny/test-reporter@v3
+        with:
+          name: "L2: Lua 5.1 Test Report"
+          path: test-results/lua-junit.xml
+          reporter: java-junit
+          fail-on-error: false
+
+      - name: Publish Python Pytest report (Checks)
+        if: always() && hashFiles('test-results/pytest-junit.xml') != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        continue-on-error: true
+        uses: dorny/test-reporter@v3
+        with:
+          name: "L2: Python Pytest Report"
+          path: test-results/pytest-junit.xml
+          reporter: java-junit
+          fail-on-error: false
 
       - name: Export L2 metrics JSON
         if: always()
@@ -194,7 +228,7 @@ jobs:
                   lua_passed, lua_failed = int(m.group(1)), int(m.group(2))
 
           py_passed = py_failed = py_skipped = 0
-          junit = Path("/tmp/pytest-junit.xml")
+          junit = Path("test-results/pytest-junit.xml")
           if junit.exists():
               root = ET.parse(junit).getroot()
               suites = [root] if root.tag == "testsuite" else list(root.findall("testsuite"))
@@ -259,6 +293,9 @@ jobs:
   level3-security:
     name: "L3: Säkerhet, Secret Values & WoW Taint"
     needs: level1-static-analysis
+    permissions:
+      contents: read
+      security-events: write
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -282,13 +319,25 @@ jobs:
 
       - name: Python security lint (Ruff Bandit rules)
         id: bandit
-        run: ruff check --select S mcp_server scripts
+        run: ruff check --select S --output-format=github mcp_server scripts
 
       - name: Run Security, WoW Forever Policy & Combat Taint Analyzer
         if: always()
         run: |
           BANDIT_STATUS="${{ steps.bandit.outcome == 'success' && 'pass' || (steps.bandit.outcome == 'failure' && 'fail' || 'unknown') }}"
-          python3 scripts/verify/check_security.py --metrics-out metrics/l3.json --bandit-status "$BANDIT_STATUS"
+          python3 scripts/verify/check_security.py \
+            --metrics-out metrics/l3.json \
+            --sarif-out metrics/wow-security-taint.sarif \
+            --github-annotations \
+            --bandit-status "$BANDIT_STATUS"
+
+      - name: Upload WoW Security & Taint SARIF to Code Scanning (PR)
+        if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && hashFiles('metrics/wow-security-taint.sarif') != ''
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: metrics/wow-security-taint.sarif
+          category: "wow-security-taint"
 
       - name: Upload L3 metrics
         if: always()
@@ -314,7 +363,7 @@ jobs:
           python-version: "3.12"
 
       - name: Run Architecture & Repo Integrity Guardrails
-        run: python3 scripts/verify/check_architecture.py --metrics-out metrics/l4.json
+        run: python3 scripts/verify/check_architecture.py --metrics-out metrics/l4.json --github-annotations
 
       - name: Upload L4 metrics
         if: always()
@@ -441,6 +490,14 @@ jobs:
             git show FETCH_HEAD:history.json > _prev/history.json 2>/dev/null || true
           fi
 
+      - name: Fetch main baseline metrics from gh-pages (PR delta)
+        if: github.event_name == 'pull_request' || inputs.pr_number != ''
+        run: |
+          mkdir -p _baseline
+          if git fetch --depth=1 origin gh-pages 2>/dev/null; then
+            git show FETCH_HEAD:latest.json > _baseline/latest.json 2>/dev/null || true
+          fi
+
       - name: Generate Job Summary & PR report
         env:
           L1: ${{ needs.level1-static-analysis.result }}
@@ -460,6 +517,10 @@ jobs:
           if [ -s _prev/history.json ]; then
             HISTORY_ARG="--history-in _prev/history.json"
           fi
+          BASELINE_ARG=""
+          if [ -s _baseline/latest.json ]; then
+            BASELINE_ARG="--baseline-in _baseline/latest.json"
+          fi
           python3 scripts/verify/generate_report.py \
             --metrics-dir downloaded-metrics \
             --l1-result "$L1" \
@@ -475,7 +536,8 @@ jobs:
             --run-number "$RUN_NUMBER" \
             --summary-out "$GITHUB_STEP_SUMMARY" \
             --pr-comment-out /tmp/pr-comment.md \
-            $HISTORY_ARG
+            $HISTORY_ARG \
+            $BASELINE_ARG
 
       - name: Post or update sticky PR comment
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository

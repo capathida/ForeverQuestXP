@@ -228,10 +228,16 @@ def check_markdown_links(errors: List[str]) -> int:
         if not md.exists():
             continue
         text = md.read_text(encoding="utf-8")
-        # Strip HTML comments so intentionally commented-out placeholders aren't treated as broken links
-        text_no_comments = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)
-        targets = link_pat.findall(text_no_comments) + img_pat.findall(text_no_comments)
-        for raw_target in targets:
+        # Replace HTML comments with same number of newlines so line numbers stay exact
+        text_no_comments = re.sub(
+            r"<!--.*?-->",
+            lambda m: "\n" * m.group(0).count("\n"),
+            text,
+            flags=re.DOTALL,
+        )
+        matches = list(link_pat.finditer(text_no_comments)) + list(img_pat.finditer(text_no_comments))
+        for match in matches:
+            raw_target = match.group(1)
             target = raw_target.strip().split("#")[0]
             if not target or target.startswith(("http://", "https://", "mailto:")):
                 continue
@@ -239,13 +245,93 @@ def check_markdown_links(errors: List[str]) -> int:
             resolved = (md.parent / target).resolve()
             if not resolved.exists():
                 rel_md = md.relative_to(REPO_ROOT).as_posix()
-                errors.append(f"[DOCS-LINK] Broken relative link '{raw_target}' in {rel_md}")
+                line_no = text_no_comments.count("\n", 0, match.start()) + 1
+                errors.append(f"[DOCS-LINK] Broken relative link '{raw_target}' in {rel_md}:{line_no}")
     return checked
 
 
+_ARCH_TAG_RE = re.compile(r"^\[([A-Z0-9_-]+)\]\s*(.*)$")
+_ARCH_IN_FILE_LINE_RE = re.compile(r"\bin\s+([A-Za-z0-9_./-]+\.[A-Za-z0-9_]+):(\d+)\b")
+_ARCH_LEADING_LUA_RE = re.compile(r"^([A-Za-z0-9_./-]+\.lua)\b")
+_ARCH_TRAILING_FILE_RE = re.compile(r":\s*([A-Za-z0-9_./-]+\.[A-Za-z0-9_]+)\s*$")
+_ARCH_FROM_FILE_RE = re.compile(r"\bfrom\s+([A-Za-z0-9_./-]+\.[A-Za-z0-9_]+)\s*$")
+
+
+def parse_architecture_finding(raw_message: str, level: str) -> Dict[str, Any]:
+    """Extract structured tag/file/line metadata from a check_architecture message."""
+    tag = "ARCH"
+    body = raw_message
+    m_tag = _ARCH_TAG_RE.match(raw_message)
+    if m_tag:
+        tag = m_tag.group(1)
+        body = m_tag.group(2)
+
+    rel_file: Optional[str] = None
+    line_no: Optional[int] = 1
+
+    m_fl = _ARCH_IN_FILE_LINE_RE.search(body)
+    if m_fl:
+        rel_file = m_fl.group(1)
+        line_no = int(m_fl.group(2))
+    elif tag in {"SIZE", "NAMESPACE"}:
+        m_lua = _ARCH_LEADING_LUA_RE.match(body)
+        rel_file = m_lua.group(1) if m_lua else "ForeverQuestXP.toc"
+    elif tag == "DEPLOY":
+        rel_file = "deploy.ps1"
+    elif tag == "VERSION":
+        m_from = _ARCH_FROM_FILE_RE.search(body)
+        rel_file = m_from.group(1) if m_from else "ForeverQuestXP.toc"
+    elif tag in {"TOC", "TOC-ORDER", "TOC-FOREVER"}:
+        if "Orphan addon Lua file" in body:
+            m_tr = _ARCH_TRAILING_FILE_RE.search(body)
+            rel_file = m_tr.group(1) if m_tr else "ForeverQuestXP.toc"
+        else:
+            rel_file = "ForeverQuestXP.toc"
+
+    return {
+        "tag": tag,
+        "level": level,
+        "file": rel_file,
+        "line": line_no,
+        "message": raw_message,
+    }
+
+
+def emit_github_annotations(errors: List[str], warnings: List[str]) -> List[str]:
+    """Emit GitHub Actions workflow commands for all architecture findings."""
+    import gha_annotations
+
+    emitted: List[str] = []
+    for level, items in (("warning", warnings), ("error", errors)):
+        for raw in items:
+            parsed = parse_architecture_finding(raw, level)
+            cmd = gha_annotations.emit_annotation(
+                level,
+                parsed["message"],
+                file=parsed["file"],
+                line=parsed["line"],
+                title=f"L4 {parsed['tag']}",
+            )
+            emitted.append(cmd)
+    return emitted
+
+
 def main(argv: Optional[List[str]] = None) -> int:
+    import gha_annotations
+
     parser = argparse.ArgumentParser(description="ForeverQuestXP Level 4: Architecture & Repo Integrity")
     parser.add_argument("--metrics-out", type=Path, default=None, help="Optional path to write JSON metrics")
+    parser.add_argument(
+        "--github-annotations",
+        action="store_true",
+        default=None,
+        help="Emit GitHub Actions ::error/::warning annotations (auto-enabled when GITHUB_ACTIONS=true)",
+    )
+    parser.add_argument(
+        "--no-github-annotations",
+        action="store_true",
+        help="Disable GitHub Actions annotations even when GITHUB_ACTIONS=true",
+    )
     args = parser.parse_args(argv)
 
     errors: List[str] = []
@@ -262,6 +348,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(f"  [WARN] {w}")
     for e in errors:
         print(f"  [FAIL] {e}")
+
+    use_annotations = (not args.no_github_annotations) and (
+        bool(args.github_annotations) or gha_annotations.is_github_actions()
+    )
+    if use_annotations:
+        emit_github_annotations(errors, warnings)
 
     if args.metrics_out is not None:
         total_loc = sum(int(m["loc"]) for m in modules)

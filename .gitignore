@@ -25,3 +25,7 @@ desktop.ini
 *.bak
 *.tmp
 *.log
+
+# Local CI/verification outputs
+test-results/
+metrics/

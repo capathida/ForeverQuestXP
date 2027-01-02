@@ -4,9 +4,90 @@
 package.path = "tests/lua/?.lua;" .. package.path
 local wow = require("wow_mock")
 
+local junitPath = os.getenv("LUA_JUNIT_XML")
+if type(arg) == "table" then
+    local i = 1
+    while i <= #arg do
+        local a = arg[i]
+        if a == "--junit-xml" and arg[i + 1] then
+            junitPath = arg[i + 1]
+            i = i + 2
+        elseif type(a) == "string" and a:sub(1, 12) == "--junit-xml=" then
+            junitPath = a:sub(13)
+            i = i + 1
+        else
+            i = i + 1
+        end
+    end
+end
+
 local passed = 0
 local failed = 0
 local failures = {}
+local results = {}
+local suiteStartClock = os.clock()
+
+local function xmlEscape(str)
+    local s = tostring(str or "")
+    s = s:gsub("&", "&amp;")
+    s = s:gsub("<", "&lt;")
+    s = s:gsub(">", "&gt;")
+    s = s:gsub('"', "&quot;")
+    s = s:gsub("'", "&apos;")
+    -- Strip XML-illegal ASCII control chars except tab/LF/CR
+    s = s:gsub("[%z\1-\8\11\12\14-\31]", "")
+    return s
+end
+
+local function deriveClassname(testName)
+    local prefix = tostring(testName or ""):match("^([^:]+):")
+    if prefix and #prefix > 0 then
+        local cleaned = prefix:gsub("[^%w_.-]+", ""):gsub("^%.+", ""):gsub("%.+$", "")
+        if #cleaned > 0 then
+            return "Lua." .. cleaned
+        end
+    end
+    return "Lua.General"
+end
+
+local function writeJunitXml(path)
+    local fh, err = io.open(path, "w")
+    if not fh then
+        io.stderr:write("Failed to open JUnit XML output path '" .. tostring(path) .. "': " .. tostring(err) .. "\n")
+        return false
+    end
+    local totalTime = math.max(0, os.clock() - suiteStartClock)
+    local totalTests = passed + failed
+    fh:write('<?xml version="1.0" encoding="UTF-8"?>\n')
+    fh:write(string.format(
+        '<testsuites name="ForeverQuestXP Lua 5.1" tests="%d" failures="%d" errors="0" skipped="0" time="%.6f">\n',
+        totalTests, failed, totalTime
+    ))
+    fh:write(string.format(
+        '  <testsuite name="ForeverQuestXP Lua 5.1" tests="%d" failures="%d" errors="0" skipped="0" time="%.6f">\n',
+        totalTests, failed, totalTime
+    ))
+    for _, res in ipairs(results) do
+        local attrs = string.format(
+            'classname="%s" name="%s" time="%.6f"',
+            xmlEscape(res.classname),
+            xmlEscape(res.name),
+            res.duration
+        )
+        if res.ok then
+            fh:write('    <testcase ' .. attrs .. ' />\n')
+        else
+            local errMsg = tostring(res.err or "Test failed")
+            fh:write('    <testcase ' .. attrs .. '>\n')
+            fh:write(string.format('      <failure message="%s">%s</failure>\n', xmlEscape(errMsg), xmlEscape(errMsg)))
+            fh:write('    </testcase>\n')
+        end
+    end
+    fh:write('  </testsuite>\n')
+    fh:write('</testsuites>\n')
+    fh:close()
+    return true
+end
 
 local function assertEq(actual, expected, msg)
     if actual ~= expected then
@@ -27,7 +108,16 @@ local function assertTrue(cond, msg)
 end
 
 local function test(name, fn)
+    local t0 = os.clock()
     local ok, err = pcall(fn)
+    local elapsed = math.max(0, os.clock() - t0)
+    results[#results + 1] = {
+        name = name,
+        classname = deriveClassname(name),
+        duration = elapsed,
+        ok = ok,
+        err = ok and nil or tostring(err),
+    }
     if ok then
         passed = passed + 1
         io.write("  [PASS] " .. name .. "\n")
@@ -1219,6 +1309,10 @@ test("Regression (Commands.lua): /fqxp route and /fqxp loot toggles flip boolean
     _G.SlashCmdList["FOREVERQUESTXP"]("loot")
     assertEq(ns.globalDB.settings.lootAlert, true, "/fqxp loot flips false back to true")
 end)
+
+if junitPath and #junitPath > 0 then
+    writeJunitXml(junitPath)
+end
 
 print(string.format("\nLua test summary: %d passed, %d failed", passed, failed))
 if failed > 0 then
