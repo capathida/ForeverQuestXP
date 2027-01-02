@@ -6,6 +6,10 @@ Formatet bygger på [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) och
 
 ## [Unreleased]
 
+## [0.17.1] - 2027-01-02
+
+### Fixat
+- **mcp:** retry vid halvskriven SavedVariables och UTF-8-avkodning av Lua-escapes (#14, #15) ([#52](https://github.com/capathida/ForeverQuestXP/pull/52))
 ## [0.17.0] - 2027-01-02
 
 ### Tillagt
@@ -49,7 +53,8 @@ Formatet bygger på [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) och
 ### Tillagt
 - Initial release av **ForeverQuestXP** för WoW: Forever (`Interface: 16001`) med 9 flikar (`/fqxp`), Leveling HUD, Paladin Coach HUD, Gear/AH-analys, Yrkesplan (Mining, Engineering, First Aid) samt read-only MCP-server (`mcp_server/foreverquestxp_mcp.py`).
 
-[Unreleased]: https://github.com/capathida/ForeverQuestXP/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/capathida/ForeverQuestXP/compare/v0.17.1...HEAD
+[0.17.1]: https://github.com/capathida/ForeverQuestXP/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/capathida/ForeverQuestXP/compare/v0.16.6...v0.17.0
 [0.16.6]: https://github.com/capathida/ForeverQuestXP/compare/v0.16.5...v0.16.6
 [0.16.5]: https://github.com/capathida/ForeverQuestXP/compare/v0.16.4...v0.16.5

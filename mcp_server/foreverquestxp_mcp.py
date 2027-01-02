@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 SERVER_NAME = "foreverquestxp"
-SERVER_VERSION = "0.17.0"
+SERVER_VERSION = "0.17.1"
 DEFAULT_WTF_ROOT = r"C:\Program Files (x86)\World of Warcraft\_forever_\WTF\Account"
 SNAPSHOT_READ_RETRIES = 3
 SNAPSHOT_RETRY_DELAY_SECONDS = 0.15
