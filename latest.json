@@ -1,13 +1,13 @@
 {
-  "timestamp": "2027-01-02T10:04:10Z",
+  "timestamp": "2027-01-02T10:12:03Z",
   "repo": "capathida/ForeverQuestXP",
-  "sha": "b9002e1a2aae3ce023e4ebae722cad3994c3ac95",
-  "short_sha": "b9002e1",
+  "sha": "577d44a132a8efe587f27c732459cd7a6553360b",
+  "short_sha": "577d44a",
   "ref_name": "main",
   "event_name": "push",
-  "run_id": "53281964588",
-  "run_number": "77",
-  "commit_message": "chore(repo): add PR and Issue templates (#6) (#53)",
+  "run_id": "53282854430",
+  "run_number": "81",
+  "commit_message": "ci(verify): add post-merge packaging, perf regression, coverage, diff-hygiene & Node 24 (#30) (#55)",
   "version": "0.17.1",
   "passed_levels": 5,
   "total_levels": 5,
@@ -21,21 +21,23 @@
   },
   "l1": {
     "lua_files_checked": 39,
-    "luacheck_hygiene_warnings": 2,
+    "luacheck_hygiene_warnings": 0,
+    "luacheck_new_blocking": 0,
     "luac_ok": true,
     "luacheck_critical_ok": true,
     "ruff_ok": true
   },
   "l2": {
-    "lua_passed": 30,
+    "lua_passed": 38,
     "lua_failed": 0,
-    "python_passed": 31,
+    "python_passed": 38,
     "python_failed": 0,
-    "total_passed": 61,
+    "python_coverage_pct": 90.2,
+    "total_passed": 76,
     "total_failed": 0
   },
   "l3": {
-    "files_scanned": 75,
+    "files_scanned": 80,
     "errors_count": 0,
     "warnings_count": 0,
     "warnings": [],
@@ -293,7 +295,7 @@
       {
         "name": "Core XP scaling & decay (50k ops)",
         "ok": true,
-        "ms": 46.38,
+        "ms": 60.78,
         "budget_ms": 500,
         "mem_kb": 0.0,
         "budget_kb": 128
@@ -301,7 +303,7 @@
       {
         "name": "Core distance & travel formatting (50k ops)",
         "ok": true,
-        "ms": 67.94,
+        "ms": 96.57,
         "budget_ms": 800,
         "mem_kb": 0.0,
         "budget_kb": 128
@@ -309,7 +311,7 @@
       {
         "name": "HUD XP sync & rolling buckets (5k ops)",
         "ok": true,
-        "ms": 20.91,
+        "ms": 27.76,
         "budget_ms": 800,
         "mem_kb": 65.6,
         "budget_kb": 256
@@ -317,15 +319,21 @@
     ],
     "mcp": {
       "payload_kb": 174.9,
-      "parse_ms": 14.42,
+      "parse_ms": 19.31,
       "parse_budget_ms": 100.0,
       "peak_mem_mb": 0.89,
       "mem_budget_mb": 32.0,
       "parse_ok": true,
-      "tool_avg_ms": 14.77,
-      "tool_sweep_ms": 132.9,
+      "tool_avg_ms": 19.75,
+      "tool_sweep_ms": 177.79,
       "tool_budget_ms": 100.0,
       "tool_ok": true
+    },
+    "perf_regression": {
+      "baseline_runs": 10,
+      "regressions_count": 0,
+      "improvements_count": 1,
+      "warnings": []
     },
     "errors_count": 0,
     "warnings_count": 1,
@@ -333,5 +341,13 @@
       "[WOW-PERF-ADVISORY] Collector.RefreshAll() calls WriteMCPSnapshot() synchronously (tracked in #12)"
     ],
     "errors": []
+  },
+  "packaging": {
+    "passed": true,
+    "zip_lua_packaged": 39,
+    "toc_lua_expected": 39,
+    "zip_total_files": 40,
+    "zip_size_kb": 176.5,
+    "leaked_count": 0
   }
 }
