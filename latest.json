@@ -1,13 +1,13 @@
 {
-  "timestamp": "2027-01-01T14:48:01Z",
+  "timestamp": "2027-01-02T08:34:44Z",
   "repo": "capathida/ForeverQuestXP",
-  "sha": "20396f0e179343ec8c29a7d0471d1657779f5025",
-  "short_sha": "20396f0",
+  "sha": "0f556c847c6c43509402dcff278359aca9256f7c",
+  "short_sha": "0f556c8",
   "ref_name": "main",
   "event_name": "push",
-  "run_id": "53153733810",
-  "run_number": "62",
-  "commit_message": "chore(release): v0.16.6",
+  "run_id": "53272843461",
+  "run_number": "64",
+  "commit_message": "docs(architecture): add ARCHITECTURE.md and tighten L4 guardrails (Phase 5) (#49)",
   "version": "0.16.6",
   "passed_levels": 5,
   "total_levels": 5,
@@ -29,13 +29,13 @@
   "l2": {
     "lua_passed": 30,
     "lua_failed": 0,
-    "python_passed": 24,
+    "python_passed": 26,
     "python_failed": 0,
-    "total_passed": 54,
+    "total_passed": 56,
     "total_failed": 0
   },
   "l3": {
-    "files_scanned": 69,
+    "files_scanned": 70,
     "errors_count": 0,
     "warnings_count": 0,
     "warnings": [],
@@ -45,8 +45,8 @@
     "total_loc": 16033,
     "max_loc": 998,
     "max_loc_module": "Modules/Professions/Planner.lua",
-    "warn_loc_threshold": 1500,
-    "max_loc_ceiling": 4000,
+    "warn_loc_threshold": 1000,
+    "max_loc_ceiling": 1500,
     "modules": [
       {
         "name": "Core/Init.lua",
@@ -293,7 +293,7 @@
       {
         "name": "Core XP scaling & decay (50k ops)",
         "ok": true,
-        "ms": 46.93,
+        "ms": 81.9,
         "budget_ms": 500,
         "mem_kb": 0.0,
         "budget_kb": 128
@@ -301,7 +301,7 @@
       {
         "name": "Core distance & travel formatting (50k ops)",
         "ok": true,
-        "ms": 68.08,
+        "ms": 101.66,
         "budget_ms": 800,
         "mem_kb": 0.0,
         "budget_kb": 128
@@ -309,7 +309,7 @@
       {
         "name": "HUD XP sync & rolling buckets (5k ops)",
         "ok": true,
-        "ms": 20.52,
+        "ms": 34.94,
         "budget_ms": 800,
         "mem_kb": 65.6,
         "budget_kb": 256
@@ -317,13 +317,13 @@
     ],
     "mcp": {
       "payload_kb": 174.9,
-      "parse_ms": 12.48,
+      "parse_ms": 21.57,
       "parse_budget_ms": 100.0,
       "peak_mem_mb": 1.53,
       "mem_budget_mb": 32.0,
       "parse_ok": true,
-      "tool_avg_ms": 12.8,
-      "tool_sweep_ms": 115.24,
+      "tool_avg_ms": 20.27,
+      "tool_sweep_ms": 182.41,
       "tool_budget_ms": 100.0,
       "tool_ok": true
     },
