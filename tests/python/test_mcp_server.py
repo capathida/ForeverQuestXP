@@ -259,3 +259,167 @@ def test_stdio_jsonrpc_protocol(tmp_path: Path):
     assert lines[3]["result"]["isError"] is False
     assert lines[4]["error"]["code"] == -32601
     assert lines[5]["error"]["code"] == -32700
+
+
+def test_extract_lua_string_field_multibyte_utf8_numeric_escapes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    # 2-byte (åäö ÅÄÖ), 3-byte (€ —), 4-byte (🔥), mixed literal UTF-8, and invalid byte (\255)
+    lua_src = (
+        'ForeverQuestXPCharDB = {\n'
+        '  ["swedish"] = "\\195\\165\\195\\164\\195\\182 \\195\\133\\195\\132\\195\\150",\n'
+        '  ["symbols"] = "\\226\\130\\172\\226\\128\\148\\240\\159\\148\\165",\n'
+        '  ["mixed"] = "Åker till \\195\\150rgrimmar \\065 \\"ok\\"\\n\\240\\159\\148\\165",\n'
+        '  ["invalid"] = "ok\\255end",\n'
+        '}\n'
+    )
+    assert mcp._extract_lua_string_field(lua_src, "swedish") == "åäö ÅÄÖ"
+    assert mcp._extract_lua_string_field(lua_src, "symbols") == "€—🔥"
+    assert mcp._extract_lua_string_field(lua_src, "mixed") == 'Åker till Örgrimmar A "ok"\n🔥'
+    assert mcp._extract_lua_string_field(lua_src, "invalid") == "ok\ufffdend"
+
+    # End-to-end snapshot load when WoW writes escaped UTF-8 bytes inside mcpSnapshotJSON
+    snap = _sample_snapshot(name="Åke")
+    snap["character"]["zone"] = "Södra Skogen"
+    raw_json = json.dumps(snap, ensure_ascii=False)
+    lua_escaped_bytes = []
+    for ch in raw_json:
+        if ch in ("\\", '"', "\n", "\r", "\t"):
+            lua_escaped_bytes.append(_lua_escape(ch))
+        elif ord(ch) > 127:
+            for b in ch.encode("utf-8"):
+                lua_escaped_bytes.append(f"\\{b:03d}")
+        else:
+            lua_escaped_bytes.append(ch)
+    sv_dir = tmp_path / "ACC1" / "Forever" / "Ake" / "SavedVariables"
+    sv_dir.mkdir(parents=True)
+    (sv_dir / "ForeverQuestXP.lua").write_text(
+        f'ForeverQuestXPCharDB = {{\n\t["mcpSnapshotJSON"] = "{"".join(lua_escaped_bytes)}",\n}}\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("WOW_FOREVER_WTF", str(tmp_path))
+
+    loaded, err = mcp._load_snapshot("Ake")
+    assert err is None
+    assert loaded is not None
+    assert loaded["character"]["name"] == "Åke"
+    assert loaded["character"]["zone"] == "Södra Skogen"
+
+
+def test_load_snapshot_retries_on_oserror(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    path = _write_char_saved_vars(tmp_path, "ACC1", "Forever", "Ljusbringare", _sample_snapshot())
+    monkeypatch.setenv("WOW_FOREVER_WTF", str(tmp_path))
+
+    valid_text = path.read_text(encoding="utf-8")
+    calls = {"count": 0}
+    sleeps: list[float] = []
+
+    def flaky_read_text(self: Path, *args: Any, **kwargs: Any) -> str:
+        if self == path:
+            calls["count"] += 1
+            if calls["count"] <= 2:
+                raise PermissionError("File locked by WoW")
+            return valid_text
+        return original_read_text(self, *args, **kwargs)
+
+    original_read_text = Path.read_text
+    monkeypatch.setattr(Path, "read_text", flaky_read_text)
+    monkeypatch.setattr(mcp.time, "sleep", sleeps.append)
+
+    snap, err = mcp._load_snapshot()
+    assert err is None
+    assert snap is not None
+    assert snap["character"]["name"] == "Ljusbringare"
+    assert calls["count"] == 3
+    assert sleeps == [mcp.SNAPSHOT_RETRY_DELAY_SECONDS, mcp.SNAPSHOT_RETRY_DELAY_SECONDS]
+
+
+def test_load_snapshot_retries_on_half_written_file_and_json_decode_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    path = _write_char_saved_vars(tmp_path, "ACC1", "Forever", "Ljusbringare", _sample_snapshot())
+    monkeypatch.setenv("WOW_FOREVER_WTF", str(tmp_path))
+
+    valid_text = path.read_text(encoding="utf-8")
+    # Sequence: 1) empty file, 2) missing/unterminated mcpSnapshotJSON, 3) truncated JSON, 4) valid complete file
+    responses = [
+        "",
+        'ForeverQuestXPCharDB = {\n\t["mcpSnapshotJSON"] = "{\\"character\\":',
+        'ForeverQuestXPCharDB = {\n\t["mcpSnapshotJSON"] = "{\\"character\\": {",',
+        valid_text,
+    ]
+    idx = {"i": 0}
+    sleeps: list[float] = []
+    original_read_text = Path.read_text
+
+    def staged_read_text(self: Path, *args: Any, **kwargs: Any) -> str:
+        if self == path:
+            out = responses[min(idx["i"], len(responses) - 1)]
+            idx["i"] += 1
+            return out
+        return original_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", staged_read_text)
+    monkeypatch.setattr(mcp.time, "sleep", sleeps.append)
+
+    snap, err = mcp._load_snapshot()
+    assert err is None
+    assert snap is not None
+    assert snap["character"]["name"] == "Ljusbringare"
+    assert idx["i"] == 4
+    assert len(sleeps) == 3
+
+
+def test_load_snapshot_exhausts_retries_on_persistent_json_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    sv_dir = tmp_path / "ACC1" / "Forever" / "BrokenChar" / "SavedVariables"
+    sv_dir.mkdir(parents=True)
+    (sv_dir / "ForeverQuestXP.lua").write_text(
+        'ForeverQuestXPCharDB = {\n\t["mcpSnapshotJSON"] = "{not valid json",\n}\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("WOW_FOREVER_WTF", str(tmp_path))
+
+    sleeps: list[float] = []
+    monkeypatch.setattr(mcp.time, "sleep", sleeps.append)
+
+    snap, err = mcp._load_snapshot()
+    assert snap is None
+    assert err is not None
+    assert "mcpSnapshotJSON" in err
+    assert len(sleeps) == mcp.SNAPSHOT_READ_RETRIES
+
+
+def test_list_all_characters_retries_during_concurrent_write(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    path = _write_char_saved_vars(tmp_path, "ACC1", "Forever", "Ljusbringare", _sample_snapshot("Ljusbringare", 35))
+    monkeypatch.setenv("WOW_FOREVER_WTF", str(tmp_path))
+
+    valid_text = path.read_text(encoding="utf-8")
+    attempts = {"count": 0}
+    sleeps: list[float] = []
+    original_read_text = Path.read_text
+
+    def flaky_read_text(self: Path, *args: Any, **kwargs: Any) -> str:
+        if self == path:
+            attempts["count"] += 1
+            if attempts["count"] == 1:
+                raise OSError("temporarily unavailable")
+            if attempts["count"] == 2:
+                return 'ForeverQuestXPCharDB = {\n\t["mcpSnapshotJSON"] = "{truncated",\n}\n'
+            return valid_text
+        return original_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", flaky_read_text)
+    monkeypatch.setattr(mcp.time, "sleep", sleeps.append)
+
+    chars = mcp._list_all_characters()
+    assert len(chars) == 1
+    assert chars[0]["hasSnapshot"] is True
+    assert chars[0]["name"] == "Ljusbringare"
+    assert chars[0]["level"] == 35
+    assert attempts["count"] == 3
+    assert len(sleeps) == 2
