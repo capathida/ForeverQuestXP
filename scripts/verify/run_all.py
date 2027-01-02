@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import shutil
 import subprocess
 import sys
@@ -28,6 +29,10 @@ def _run_step(label: str, cmd: List[str]) -> bool:
 
 def main() -> int:
     lua_files = toc_utils.get_toc_lua_files()
+    pytest_cmd = [sys.executable, "-m", "pytest", "tests/python/"]
+    if importlib.util.find_spec("pytest_cov") is not None:
+        pytest_cmd.extend(["--cov=mcp_server", "--cov-report=term-missing"])
+
     steps: List[Tuple[str, List[str], str]] = [
         ("L1: Lua 5.1 syntax check (luac5.1 -p)", ["luac5.1", "-p", *lua_files], "luac5.1"),
         (
@@ -35,9 +40,14 @@ def main() -> int:
             ["luacheck", *lua_files, "--no-color", "--codes", "--ignore", "2", "3", "581"],
             "luacheck",
         ),
+        (
+            "L1: Luacheck hygiene audit (diff-aware vs main)",
+            [sys.executable, "scripts/verify/check_luacheck_hygiene.py", "--base-ref", "main", "--head-ref", ""],
+            "luacheck",
+        ),
         ("L1: Python Ruff lint", ["ruff", "check", "mcp_server", "scripts", "tests"], "ruff"),
-        ("L2: Lua 5.1 unit, regression & Secret Value tests", ["lua5.1", "tests/lua/run_lua_tests.lua"], "lua5.1"),
-        ("L2: Python MCP pytest suite", ["pytest", "tests/python/"], "pytest"),
+        ("L2: Lua 5.1 unit, regression & integration tests", ["lua5.1", "tests/lua/run_lua_tests.lua"], "lua5.1"),
+        ("L2: Python MCP & verification pytest suite", pytest_cmd, ""),
         (
             "L3: WoW Forever Secret Values lint (wow-secret-lint)",
             ["npx", "--yes", "wow-secret-lint", ".", "--strict", "--conditional=warn"],
@@ -47,6 +57,7 @@ def main() -> int:
         ("L3: Security, WoW Forever Policy & Combat Taint", [sys.executable, "scripts/verify/check_security.py"], ""),
         ("L4: Architecture & Repo Integrity (TOC 16001)", [sys.executable, "scripts/verify/check_architecture.py"], ""),
         ("L5: Performance & Memory Benchmarks", [sys.executable, "scripts/verify/check_performance.py"], ""),
+        ("Post-merge: Dry-run packaging (.pkgmeta / .zip)", [sys.executable, "scripts/verify/check_packaging.py"], ""),
     ]
 
     failures: List[str] = []

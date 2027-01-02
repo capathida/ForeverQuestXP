@@ -889,6 +889,337 @@ test("Architecture #2 (Phase 4b): Modules/Gear, Professions, Combat & HUD preser
     assertTrue(ns.HUD.frame ~= nil and ns.HUD.frame:IsShown(), "HUD.Init builds and shows floating HUD")
 end)
 
+test("Integration (Modules/Quests/*): Active log, clustering, routing, dungeon packs & MCP export roundtrip", function()
+    local st = wow.install({ level = 22, xp = 5000, xpMax = 25000, zone = "Duskwood", mapID = 1431 })
+    _G.C_QuestLog.GetAllCompletedQuestIDs = function() return { 101, 102 } end
+    _G.GetNumQuestLogEntries = function() return 3, 2 end
+    _G.GetQuestLogTitle = function(idx)
+        if idx == 1 then return "Duskwood", 0, nil, true, false, nil, nil, 0 end
+        if idx == 2 then return "The Legend of Stalvan", 24, nil, false, false, 1, nil, 66 end
+        if idx == 3 then return "Look To The Stars", 21, nil, false, false, nil, nil, 174 end
+        return nil
+    end
+    _G.GetQuestLogSelection = function() return 2 end
+    _G.SelectQuestLogEntry = function() end
+    _G.GetQuestLogRewardXP = function() return 2400 end
+    _G.GetNumQuestLeaderBoards = function() return 1 end
+    _G.GetQuestLogLeaderBoard = function() return "Clues found: 1/1", "item", true end
+
+    local ns = wow.loadAddon(ADDON_FILES)
+    ns.InitSavedVariables()
+    ns.CacheQuestInfo(66, "The Legend of Stalvan", 24, "Duskwood", 2400, "test", 1431, 0.45, 0.48)
+    ns.CacheQuestInfo(174, "Look To The Stars", 21, "Duskwood", 1900, "test", 1431, 0.46, 0.49)
+
+    ns.Collector.RefreshAll()
+    assertEq(#ns.Collector.completedList, 2, "2 completed quests scanned")
+    assertEq(#ns.Collector.activeList, 2, "2 active quests scanned from quest log")
+    assertEq(ns.Collector.activeSummary.readyCount, 1, "1 ready quest counted")
+    assertTrue(ns.Collector.activeSummary.totalLogXP > 0, "active log XP summed")
+
+    -- Clustering & routing
+    ns.Collector.BuildActiveClusters()
+    ns.Collector.BuildZoneSummaries()
+    ns.Collector.BuildAutoRoute(5)
+    ns.Collector.BuildDungeonPacks()
+    assertTrue(type(ns.Collector.autoRoute) == "table", "autoRoute built")
+    assertTrue(type(ns.Collector.GetCoachTip()) == "string" and #ns.Collector.GetCoachTip() > 0, "coach tip non-empty")
+
+    -- Record accepted & turn-in updates questCache + completedMeta
+    ns.Collector.RecordAccepted(300)
+    assertTrue(ns.globalDB.questCache[300] ~= nil and ns.globalDB.questCache[300].zone == "Duskwood", "RecordAccepted caches quest zone")
+    ns.Collector.RecordTurnIn(66, 2400)
+    assertTrue(ns.charDB.completedMeta[66] ~= nil, "RecordTurnIn persists completedMeta")
+    assertEq(ns.charDB.completedMeta[66].xpEarned, 2400, "RecordTurnIn persists XP reward")
+
+    -- Export snapshot written to SavedVariables
+    ns.Export.WriteMCPSnapshot()
+    assertTrue(type(ns.charDB.mcpSnapshotJSON) == "string" and #ns.charDB.mcpSnapshotJSON > 50, "MCP snapshot JSON written")
+    assertTrue(ns.charDB.mcpSnapshotJSON:find("The Legend of Stalvan", 1, true) ~= nil, "active quest present in snapshot")
+    st.messages = {}
+end)
+
+test("Integration (Modules/Quests/Chains): ArePrereqsMet, engaged NPCs & bypassed breadcrumb detection", function()
+    wow.install({ level = 25, classEN = "PALADIN", faction = "Alliance" })
+    local ns = wow.loadAddon(ADDON_FILES)
+    ns.InitSavedVariables()
+
+    local completedMap = { [100] = true }
+    local activeMap = { [200] = true }
+    local playerSkills = { [186] = 125 }
+
+    -- Missing single prereq -> false; satisfied single prereq -> true (with obtainable NPC starter)
+    assertEq(ns.Collector.ArePrereqsMet({ startedBy = { { 1001 } }, preQuestSingle = { 999 } }, completedMap, activeMap, playerSkills, "A"), false, "missing prereq blocked")
+    assertEq(ns.Collector.ArePrereqsMet({ startedBy = { { 1001 } }, preQuestSingle = { 100 } }, completedMap, activeMap, playerSkills, "A"), true, "completed prereq passes")
+    assertEq(ns.Collector.ArePrereqsMet({ startedBy = { { 1001 } }, requiredSkill = { 186, 150 } }, completedMap, activeMap, playerSkills, "A"), false, "insufficient skill blocked")
+    assertEq(ns.Collector.ArePrereqsMet({ startedBy = { { 1001 } }, requiredSkill = { 186, 100 } }, completedMap, activeMap, playerSkills, "A"), true, "sufficient skill passes")
+    assertEq(ns.Collector.ArePrereqsMet({ startedBy = { { 1001 } }, exclusiveTo = { 100 } }, completedMap, activeMap, playerSkills, "A"), false, "exclusiveTo completed quest blocked")
+
+    -- Breadcrumb quest whose target NPC is already engaged -> bypassed
+    local qdBreadcrumb = {
+        questID = 555,
+        hasObjectives = false,
+        startedBy = { { 1001 } },
+        finishedBy = { { 2002 } },
+    }
+    assertTrue(ns.Collector.IsPureBreadcrumbQuest(qdBreadcrumb), "pure breadcrumb recognized")
+    local bypassed, targetNpcID, engagedQID = ns.Collector.CheckBypassedBreadcrumb(qdBreadcrumb, { [2002] = 777 })
+    assertTrue(bypassed, "breadcrumb flagged as bypassed when target NPC already engaged")
+    assertEq(targetNpcID, 2002, "bypassed breadcrumb returns target NPC ID")
+    assertEq(engagedQID, 777, "bypassed breadcrumb returns engaged quest ID")
+    local notBypassed = ns.Collector.CheckBypassedBreadcrumb(qdBreadcrumb, { [9999] = 888 })
+    assertEq(notBypassed, false, "breadcrumb not bypassed when target NPC is unengaged")
+end)
+
+test("Integration (Modules/Gear/*): Equipment sets, loot alert filtering & AH scanner guards", function()
+    local st = wow.install({ level = 35, classEN = "PALADIN", money = 500000 })
+    local twoHandLink = "|cff0070dd|Hitem:6975::::::::35:::::::|h[Whirlwind Axe]|h|r"
+    local oneHandLink = "|cff1eff00|Hitem:7717::::::::35:::::::|h[Ravager Sword]|h|r"
+    local shieldLink = "|cff0070dd|Hitem:7726::::::::35:::::::|h[Aegis of the Scarlet Commander]|h|r"
+
+    local equipped = { [16] = twoHandLink }
+    local bags = { [0] = { [1] = oneHandLink, [2] = shieldLink } }
+    _G.GetInventoryItemLink = function(_, slotID) return equipped[slotID] end
+    _G.C_Container.GetContainerNumSlots = function(b) return b == 0 and 4 or 0 end
+    _G.C_Container.GetContainerItemLink = function(b, s) return bags[b] and bags[b][s] or nil end
+    _G.C_Item = {
+        GetItemInfoInstant = function(link)
+            local id = type(link) == "string" and tonumber(link:match("item:(%d+)")) or tonumber(link)
+            return id, "Weapon", "Two-Hand", "INVTYPE_2HWEAPON", 0, 2, 1
+        end,
+    }
+
+    local ns = wow.loadAddon(ADDON_FILES)
+    ns.InitSavedVariables()
+
+    -- Save RET set and verify summary matches currently equipped weapon
+    ns.Gear.SaveEquipmentSet("RET")
+    local retSummary = ns.Gear.GetEquipmentSetSummary("RET")
+    assertTrue(retSummary.exists, "RET equipment set saved")
+    assertEq(retSummary.count, 1, "RET set saved 1 equipped slot")
+    assertEq(retSummary.equippedMatch, 1, "RET set 100% matched on character")
+    assertEq(retSummary.missingFromBags, 0, "RET set has 0 missing items")
+
+    -- Swap equipped weapon to bag item -> RET item no longer equipped
+    equipped[16] = oneHandLink
+    equipped[17] = shieldLink
+    ns.Gear.SaveEquipmentSet("TANK")
+    local tankSummary = ns.Gear.GetEquipmentSetSummary("TANK")
+    assertTrue(tankSummary.exists and tankSummary.count == 2, "TANK set saved 1H + shield")
+    assertEq(tankSummary.equippedMatch, 2, "TANK set fully equipped")
+
+    -- Loot alert ignores other players and respects lootAlert = false
+    st.messages = {}
+    ns.Gear.HandleLootMessage("OtherPlayer receives loot: " .. twoHandLink)
+    assertEq(#st.messages, 0, "other player loot ignored")
+    ns.globalDB.settings.lootAlert = false
+    ns.Gear.HandleLootMessage("You receive loot: " .. twoHandLink)
+    assertEq(#st.messages, 0, "lootAlert=false suppresses self loot alerts")
+
+    -- AH scanner safely reports closed AH
+    assertEq(ns.Gear.IsAHOpen(), false, "AH reported closed")
+    assertEq(ns.Gear.StartAHScan(), false, "StartAHScan safely returns false when AH is closed")
+end)
+
+test("Integration (Modules/Professions/*): Skill scanning, bank snapshot & roadmap generation", function()
+    wow.install({ level = 30, classEN = "PALADIN", now = 1700001234 })
+    local skillRows = {
+        { "Professions", true, false, 0, 0, 0, 0 },
+        { "Mining", false, false, 140, 0, 0, 150 },
+        { "Engineering", false, false, 125, 0, 0, 150 },
+        { "First Aid", false, false, 150, 0, 0, 150 },
+    }
+    _G.GetNumSkillLines = function() return #skillRows end
+    _G.GetSkillLineInfo = function(i)
+        local r = skillRows[i]
+        return r[1], r[2], r[3], r[4], r[5], r[6], r[7]
+    end
+    _G.BankFrame = { IsShown = function() return true end }
+    _G.C_Container.GetContainerNumSlots = function(b) return b == -1 and 2 or 0 end
+    _G.C_Container.GetContainerItemInfo = function(b, s)
+        if b == -1 and s == 1 then
+            return { itemID = 2770, stackCount = 20, hyperlink = "|cffffffff|Hitem:2770::::::::30:::::::|h[Copper Ore]|h|r" }
+        elseif b == -1 and s == 2 then
+            return { itemID = 2835, stackCount = 15, hyperlink = "|cffffffff|Hitem:2835::::::::30:::::::|h[Rough Stone]|h|r" }
+        end
+        return nil
+    end
+
+    local ns = wow.loadAddon(ADDON_FILES)
+    ns.InitSavedVariables()
+
+    local matCount = ns.Professions.SnapshotBank(true)
+    assertEq(matCount, 2, "SnapshotBank indexed 2 known MAT_DB bank materials")
+    assertTrue(ns.charDB.bankSnapshot ~= nil and ns.charDB.bankSnapshot.counts[2770] == 20, "Copper Ore count persisted in bankSnapshot")
+    assertEq(ns.charDB.bankSnapshot.counts[2835], 15, "Rough Stone count persisted in bankSnapshot")
+
+    local rows = ns.Professions.Scan()
+    assertTrue(type(rows) == "table" and #rows > 0, "Professions.Scan produced roadmap & material rows")
+    assertEq(ns.charDB.profSkillCache.miningRank, 140, "Mining rank cached in charDB")
+    assertEq(ns.charDB.profSkillCache.engRank, 125, "Engineering rank cached in charDB")
+    assertEq(ns.Professions.StartAHSellScan(), false, "StartAHSellScan safely returns false when AH is closed")
+end)
+
+test("Integration (Modules/Combat/*): Role cycling, talents, party blessings, secure buttons & playbook", function()
+    local st = wow.install({ level = 42, classEN = "PALADIN", inGroup = true, groupMembers = 2 })
+    st.hasTarget = true
+    _G.GetTalentTabInfo = function(i)
+        if i == 1 then return "Holy", "", 5, "PaladinHoly" end
+        if i == 2 then return "Protection", "", 11, "PaladinProtection" end
+        if i == 3 then return "Retribution", "", 17, "PaladinCombat" end
+    end
+    _G.IsSpellKnown = function() return true end
+    _G.GetSpellInfo = function(id) return "Spell_" .. tostring(id), nil, 135987 end
+
+    local ns = wow.loadAddon(ADDON_FILES)
+    ns.InitSavedVariables()
+    ns.Combat.Init()
+
+    -- Talent scanning
+    local talents = ns.Combat.ScanTalents()
+    assertEq(talents.primary, "Ret", "primary talent tree detected as Ret")
+    assertEq(talents.total, 33, "total talent points summed")
+
+    -- Role cycling RET -> TANK -> HEAL -> RET
+    assertEq(ns.Combat.GetRole(), "RET", "default role is RET")
+    ns.Combat.CycleRole()
+    assertEq(ns.Combat.GetRole(), "TANK", "cycled to TANK")
+    ns.Combat.CycleRole()
+    assertEq(ns.Combat.GetRole(), "HEAL", "cycled to HEAL")
+    ns.Combat.CycleRole()
+    assertEq(ns.Combat.GetRole(), "RET", "cycled back to RET")
+
+    -- Party evaluation & blessing override
+    local groupRows = ns.Combat.EvaluateGroupAndState()
+    assertTrue(type(groupRows) == "table" and #groupRows >= 3, "EvaluateGroupAndState returned player + 2 party rows")
+    assertTrue(type(ns.Combat.activeAlert) == "table" and type(ns.Combat.activeAlert.text) == "string", "activeAlert populated")
+    ns.Combat.CycleMemberBlessingOverride("Member_party1", "WISDOM")
+    assertTrue(ns.charDB.blessingOverrides ~= nil, "blessing override persisted")
+
+    -- Combat lockdown events & power updates run safely
+    st.inCombat = true
+    ns.Combat.OnRegenDisabled()
+    ns.Combat.SyncSecureButtons()
+    ns.Combat.OnUnitPowerUpdate("player", "MANA")
+    st.inCombat = false
+    ns.Combat.OnRegenEnabled()
+    ns.Combat.UpdateHUD()
+
+    local playbook = ns.Combat.BuildPlaybookRows()
+    assertTrue(type(playbook) == "table" and #playbook >= 5, "Playbook generated structured combat rows")
+end)
+
+test("Integration (Modules/HUD/*): Level-up milestones, city/trainer alerts, toggle & frame update", function()
+    local st = wow.install({ level = 19, xp = 19500, xpMax = 20000, now = 1700000000, hiTime = 100.0 })
+    local ns = wow.loadAddon(ADDON_FILES)
+    ns.InitSavedVariables()
+    ns.HUD.Init()
+    ns.HUD.OnEnteringWorld()
+
+    -- Level up 19 -> 20 triggers Paladin milestone alert & trainer flag + XP rollover
+    st.level = 20
+    st.xp = 200
+    st.xpMax = 22000
+    st.now = st.now + 30
+    st.hiTime = st.hiTime + 30.0
+    ns.HUD.OnXPChanged(20)
+    ns.HUD.OnLevelUp(20)
+    assertEq(ns.charDB.needsTrainerLevel, 20, "OnLevelUp flags trainer visit for even level 20")
+    ns.HUD.OnCityEntered("Stormwind City")
+    ns.HUD.OnTrainerOpened()
+    assertEq(ns.charDB.needsTrainerLevel, 0, "OnTrainerOpened clears pending trainer reminder to 0")
+    ns.HUD.Update()
+
+    local m = ns.HUD.GetCurrentMetrics()
+    assertTrue(m.totalXP >= 700, "level-up rollover XP recorded")
+
+    ns.HUD.SetEnabled(false)
+    assertEq(ns.HUD.frame:IsShown(), false, "HUD.SetEnabled(false) hides HUD frame")
+    ns.HUD.Toggle()
+    assertEq(ns.HUD.frame:IsShown(), true, "HUD.Toggle() re-shows HUD frame")
+end)
+
+test("Integration (UI/Tab*.lua): All 9 tabs prepare, sort, filter, render rows & tooltips cleanly", function()
+    wow.install({ level = 30, classEN = "PALADIN", zone = "Duskwood", mapID = 1431 })
+    local ns = wow.loadAddon(ADDON_FILES)
+    ns.InitSavedVariables()
+
+    -- Seed realistic domain datasets so every tab exercises real row rendering & tooltip paths
+    ns.Collector.completedList = {
+        { questID = 101, name = "Completed Alpha", hasName = true, level = 28, zone = "Duskwood", xpEarned = 2100, distanceYards = 120, otherContinent = false, completedAt = 1700000000 },
+    }
+    ns.Collector.activeList = {
+        {
+            questID = 201, title = "Active Alpha", level = 30, zone = "Duskwood", xp = 2600,
+            isComplete = true, distYards = 120, clusterSize = 2, clusterTotalXP = 4800, npcName = "Commander Althea",
+        },
+        {
+            questID = 202, title = "Active Beta", level = 29, zone = "Westfall", xp = 2200,
+            isComplete = false, distYards = 450, clusterSize = 1, clusterTotalXP = 2200, npcName = "Gryan Stoutmantle",
+        },
+    }
+    ns.Collector.activeSummary = { totalActive = 2, questCap = 40, readyCount = 1, readyXP = 2600, totalLogXP = 4800, pctLogOfLevel = 20, decayRiskCount = 0 }
+    ns.Collector.nearbyList = {
+        { questID = 301, title = "Nearby Gamma", name = "Nearby Gamma", level = 30, zone = "Duskwood", xp = 2400, distYards = 180, distanceYards = 180, isCurrentZone = true, npcName = "Clerk Daltry" },
+    }
+    ns.Collector.bestChains = {
+        { id = 401, questID = 401, title = "Legend of Stalvan", name = "Legend of Stalvan", zone = "Duskwood", totalXP = 14500, remainingXP = 14500, steps = { { id = 401, title = "Part 1", xp = 2400 } }, stepCount = 5, remainingSteps = 5, minLevel = 24, maxLevel = 32, distYards = 220, distanceYards = 220 },
+    }
+    ns.Collector.bestZones = {
+        { zone = "Duskwood", totalXP = 32000, available = 12, distYards = 150, distanceYards = 150, avgLevel = 28, inZone = true },
+    }
+    ns.Collector.dungeonPacks = {
+        { name = "Scarlet Monastery", shortName = "SM", minLevel = 30, maxLevel = 40, totalXP = 28000, availableCount = 4, activeCount = 1, quests = {} },
+    }
+    ns.Gear.Scan()
+    ns.Professions.Scan()
+    ns.Combat.Init()
+    ns.Combat.EvaluateGroupAndState()
+
+    local frame = ns.UI.BuildMainFrame()
+    frame:Show()
+
+    for id = 1, 9 do
+        local tab = ns.UI.GetTab(id)
+        ns.UI.SelectTab(id)
+        local rows = tab.prepareRows()
+        assertTrue(type(rows) == "table", "Tab #" .. id .. " prepareRows returned table")
+        tab.onSortClick(ns.globalDB.settings)
+        ns.UI.RenderList()
+        ns.UI.UpdateVisibleRows()
+        if #rows > 0 then
+            tab.showTooltip(rows[1])
+        end
+    end
+
+    -- Verify search filtering works on TabActive
+    ns.UI.SelectTab(2)
+    ns.UI.searchText = "alpha"
+    local filtered = ns.UI.GetTab(2).prepareRows()
+    assertEq(#filtered, 1, "TabActive search filter narrowed 2 rows to 1 matching row")
+    assertEq(filtered[1].questID, 201, "TabActive search matched Active Alpha")
+    ns.UI.searchText = ""
+    assertEq(#_G.UISpecialFrames, 0, "Zero UISpecialFrames mutations across all 9 tab renders")
+end)
+
+test("Regression (Commands.lua): /fqxp route and /fqxp loot toggles flip boolean settings cleanly", function()
+    wow.install({ level = 30, classEN = "PALADIN" })
+    local ns = wow.loadAddon(ADDON_FILES)
+    ns.InitSavedVariables()
+
+    -- Initially nil/true -> first toggle turns OFF (false), second toggle turns ON (true)
+    ns.globalDB.settings.hudShowRoute = nil
+    _G.SlashCmdList["FOREVERQUESTXP"]("route")
+    assertEq(ns.globalDB.settings.hudShowRoute, false, "/fqxp route flips default-on to false")
+    _G.SlashCmdList["FOREVERQUESTXP"]("route")
+    assertEq(ns.globalDB.settings.hudShowRoute, true, "/fqxp route flips false back to true")
+
+    ns.globalDB.settings.lootAlert = nil
+    _G.SlashCmdList["FOREVERQUESTXP"]("loot")
+    assertEq(ns.globalDB.settings.lootAlert, false, "/fqxp loot flips default-on to false")
+    _G.SlashCmdList["FOREVERQUESTXP"]("loot")
+    assertEq(ns.globalDB.settings.lootAlert, true, "/fqxp loot flips false back to true")
+end)
+
 print(string.format("\nLua test summary: %d passed, %d failed", passed, failed))
 if failed > 0 then
     os.exit(1)

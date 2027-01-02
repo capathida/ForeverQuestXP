@@ -17,6 +17,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_perf_regression as perf_regression_mod  # noqa: E402
+
 PR_COMMENT_MARKER = "<!-- foreverquestxp-verify-report -->"
 MAX_HISTORY_ENTRIES = 100
 
@@ -81,6 +84,9 @@ def _format_level_highlights(level: str, metrics: Optional[Dict[str, Any]]) -> s
         hygiene = metrics.get("luacheck_hygiene_warnings")
         if isinstance(hygiene, int):
             parts.append(f"{hygiene} kodhygien-varn.")
+        new_blocking = metrics.get("luacheck_new_blocking")
+        if isinstance(new_blocking, int) and new_blocking > 0:
+            parts.append(f"**{new_blocking} nya PR-varn.**")
         if metrics.get("ruff_ok") is False:
             parts.append("Ruff: fel")
         return ", ".join(parts) if parts else "—"
@@ -92,7 +98,9 @@ def _format_level_highlights(level: str, metrics: Optional[Dict[str, Any]]) -> s
         py_f = int(metrics.get("python_failed", 0))
         total_p = lua_p + py_p
         total_f = lua_f + py_f
-        base = f"**{total_p} pass** (Lua {lua_p}, Pytest {py_p})"
+        cov = metrics.get("python_coverage_pct")
+        cov_part = f", MCP cov {float(cov):.1f}%" if isinstance(cov, (int, float)) else ""
+        base = f"**{total_p} pass** (Lua {lua_p}, Pytest {py_p}{cov_part})"
         if total_f > 0:
             base += f", **{total_f} fail**"
         return base
@@ -163,7 +171,11 @@ def _build_mermaid_diagram(results: Dict[str, str]) -> str:
     return "\n".join(lines)
 
 
-def _render_details_sections(level_metrics: Dict[str, Optional[Dict[str, Any]]]) -> List[str]:
+def _render_details_sections(
+    level_metrics: Dict[str, Optional[Dict[str, Any]]],
+    perf_regression: Optional[Dict[str, Any]] = None,
+    packaging: Optional[Dict[str, Any]] = None,
+) -> List[str]:
     sections: List[str] = []
 
     l4 = level_metrics.get("L4")
@@ -224,6 +236,48 @@ def _render_details_sections(level_metrics: Dict[str, Optional[Dict[str, Any]]])
             lines.extend(["", "</details>"])
             sections.append("\n".join(lines))
 
+    if perf_regression and perf_regression.get("available") and perf_regression.get("comparisons"):
+        reg_cnt = int(perf_regression.get("regressions_count", len(perf_regression.get("regressions") or [])))
+        base_runs = int(perf_regression.get("baseline_runs", 0))
+        reg_tag = f"⚠️ {reg_cnt} regression(er)" if reg_cnt > 0 else "✅ Inga regressioner"
+        lines = [
+            "<details>",
+            f"<summary><b>L5: Historisk baslinjejämförelse ({base_runs} körningar på main — {reg_tag})</b></summary>",
+            "",
+            "| Mätvärde | Nu | Baslinje (median) | Delta | Tröskel | Status |",
+            "| :--- | ---: | ---: | ---: | ---: | :--- |",
+        ]
+        for cmp_row in perf_regression["comparisons"]:
+            unit = cmp_row.get("unit", "")
+            pct = cmp_row.get("pct_change")
+            pct_str = f" ({pct:+.1f}%)" if isinstance(pct, (int, float)) else ""
+            st = str(cmp_row.get("status", "ok"))
+            st_badge = "⚠️ Regression" if st == "regression" else ("🚀 Förbättrad" if st == "improved" else "✅ OK")
+            lines.append(
+                f"| {cmp_row['label']} | {float(cmp_row['current']):.2f} {unit} "
+                f"| {float(cmp_row['baseline_median']):.2f} {unit} "
+                f"| {float(cmp_row['delta']):+.2f} {unit}{pct_str} "
+                f"| <= {float(cmp_row['threshold']):.2f} {unit} | {st_badge} |"
+            )
+        lines.extend(["", "</details>"])
+        sections.append("\n".join(lines))
+
+    if packaging:
+        pkg_ok = bool(packaging.get("passed"))
+        pkg_badge = "✅ Pass" if pkg_ok else "❌ Fail"
+        lines = [
+            "<details>",
+            f"<summary><b>Post-merge: Paketerings-torrkörning (.pkgmeta / .zip — {pkg_badge})</b></summary>",
+            "",
+            f"- **Paketnamn:** `{packaging.get('package_as') or 'ForeverQuestXP'}`",
+            f"- **Lua-filer i `.zip`:** {packaging.get('zip_lua_packaged', 0)}/{packaging.get('toc_lua_expected', 0)} (totalt {packaging.get('zip_total_files', 0)} filer)",
+            f"- **Arkivstorlek:** {float(packaging.get('zip_size_kb', 0.0)):.1f} KB (okomprimerat {float(packaging.get('uncompressed_kb', 0.0)):.1f} KB)",
+            f"- **Läckta utvecklingsfiler:** {len(packaging.get('leaked_files') or [])}",
+            "",
+            "</details>",
+        ]
+        sections.append("\n".join(lines))
+
     all_errors: List[str] = []
     all_warnings: List[str] = []
     for lvl in ("L3", "L4", "L5"):
@@ -234,6 +288,15 @@ def _render_details_sections(level_metrics: Dict[str, Optional[Dict[str, Any]]])
             all_errors.append(f"**{lvl}**: `{err}`")
         for warn in data.get("warnings") or []:
             all_warnings.append(f"**{lvl}**: `{warn}`")
+
+    if perf_regression:
+        for warn in perf_regression.get("warnings") or []:
+            all_warnings.append(f"**L5-Baslinje**: `{warn}`")
+    if packaging:
+        for err in packaging.get("errors") or []:
+            all_errors.append(f"**Paketering**: `{err}`")
+        for warn in packaging.get("warnings") or []:
+            all_warnings.append(f"**Paketering**: `{warn}`")
 
     if all_errors or all_warnings:
         lines = [
@@ -270,6 +333,8 @@ def render_markdown_report(
     *,
     include_mermaid: bool,
     include_marker: bool,
+    perf_regression: Optional[Dict[str, Any]] = None,
+    packaging: Optional[Dict[str, Any]] = None,
 ) -> str:
     passed_count = sum(1 for lvl, _, _ in LEVEL_META if results.get(lvl) == "success")
     total_levels = len(LEVEL_META)
@@ -301,7 +366,14 @@ def render_markdown_report(
     if ref_name:
         context_parts.append(f"Branch: `{ref_name}`")
     if event_name:
-        phase = "Pre-merge (PR)" if event_name == "pull_request" else ("Post-merge (`main`)" if event_name == "push" else event_name)
+        if event_name == "pull_request":
+            phase = "Pre-merge (PR)"
+        elif event_name == "push":
+            phase = "Post-merge (`main`)"
+        elif event_name == "schedule":
+            phase = "Schemalagd (`main`)"
+        else:
+            phase = event_name
         context_parts.append(f"Läge: **{phase}**")
     if run_link:
         context_parts.append(run_link)
@@ -325,7 +397,7 @@ def render_markdown_report(
         highlights = _format_level_highlights(lvl, level_metrics.get(lvl))
         lines.append(f"| **{lvl}** | {title} ({subtitle}) | {res_str} | {highlights} |")
 
-    details = _render_details_sections(level_metrics)
+    details = _render_details_sections(level_metrics, perf_regression=perf_regression, packaging=packaging)
     if details:
         lines.append("")
         lines.append("\n\n".join(details))
@@ -338,6 +410,9 @@ def build_history_entry(
     results: Dict[str, str],
     level_metrics: Dict[str, Optional[Dict[str, Any]]],
     meta: Dict[str, Any],
+    *,
+    perf_regression: Optional[Dict[str, Any]] = None,
+    packaging: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     l1 = level_metrics.get("L1") or {}
     l2 = level_metrics.get("L2") or {}
@@ -350,8 +425,31 @@ def build_history_entry(
     lua_failed = int(l2.get("lua_failed", 0))
     py_passed = int(l2.get("python_passed", 0))
     py_failed = int(l2.get("python_failed", 0))
+    py_cov = l2.get("python_coverage_pct")
 
-    return {
+    perf_reg_summary: Optional[Dict[str, Any]] = None
+    if perf_regression and perf_regression.get("available"):
+        perf_reg_summary = {
+            "baseline_runs": int(perf_regression.get("baseline_runs", 0)),
+            "regressions_count": int(perf_regression.get("regressions_count", len(perf_regression.get("regressions") or []))),
+            "improvements_count": int(
+                perf_regression.get("improvements_count", len(perf_regression.get("improvements") or []))
+            ),
+            "warnings": perf_regression.get("warnings") or [],
+        }
+
+    pkg_summary: Optional[Dict[str, Any]] = None
+    if packaging:
+        pkg_summary = {
+            "passed": bool(packaging.get("passed")),
+            "zip_lua_packaged": int(packaging.get("zip_lua_packaged", 0)),
+            "toc_lua_expected": int(packaging.get("toc_lua_expected", 0)),
+            "zip_total_files": int(packaging.get("zip_total_files", 0)),
+            "zip_size_kb": float(packaging.get("zip_size_kb", 0.0)),
+            "leaked_count": len(packaging.get("leaked_files") or []),
+        }
+
+    entry: Dict[str, Any] = {
         "timestamp": meta["timestamp"],
         "repo": meta["repo"],
         "sha": meta["sha"],
@@ -369,6 +467,7 @@ def build_history_entry(
         "l1": {
             "lua_files_checked": int(l1.get("lua_files_checked", 0)),
             "luacheck_hygiene_warnings": l1.get("luacheck_hygiene_warnings"),
+            "luacheck_new_blocking": l1.get("luacheck_new_blocking"),
             "luac_ok": l1.get("luac_ok"),
             "luacheck_critical_ok": l1.get("luacheck_critical_ok"),
             "ruff_ok": l1.get("ruff_ok"),
@@ -378,6 +477,7 @@ def build_history_entry(
             "lua_failed": lua_failed,
             "python_passed": py_passed,
             "python_failed": py_failed,
+            "python_coverage_pct": round(float(py_cov), 1) if isinstance(py_cov, (int, float)) else None,
             "total_passed": lua_passed + py_passed,
             "total_failed": lua_failed + py_failed,
         },
@@ -403,12 +503,16 @@ def build_history_entry(
         "l5": {
             "lua_benchmarks": l5.get("lua_benchmarks") or [],
             "mcp": l5.get("mcp") or {},
+            "perf_regression": perf_reg_summary,
             "errors_count": int(l5.get("errors_count", 0)),
             "warnings_count": int(l5.get("warnings_count", 0)),
             "warnings": l5.get("warnings") or [],
             "errors": l5.get("errors") or [],
         },
     }
+    if pkg_summary is not None:
+        entry["packaging"] = pkg_summary
+    return entry
 
 
 def _merge_history(existing: List[Dict[str, Any]], entry: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -446,6 +550,20 @@ def _write_badges(badges_dir: Path, latest: Dict[str, Any]) -> None:
         "color": "2ea043" if t_fail == 0 and t_pass > 0 else "f85149",
     }
 
+    cov = l2.get("python_coverage_pct")
+    if isinstance(cov, (int, float)):
+        cov_color = "2ea043" if cov >= 80.0 else ("d29922" if cov >= 60.0 else "db6d28")
+        cov_msg = f"{float(cov):.1f}%"
+    else:
+        cov_color = "8b949e"
+        cov_msg = "n/a"
+    coverage_badge = {
+        "schemaVersion": 1,
+        "label": "MCP Coverage",
+        "message": cov_msg,
+        "color": cov_color,
+    }
+
     l1 = latest.get("l1") or {}
     hygiene = l1.get("luacheck_hygiene_warnings")
     if isinstance(hygiene, int):
@@ -477,11 +595,32 @@ def _write_badges(badges_dir: Path, latest: Dict[str, Any]) -> None:
         "color": p_color,
     }
 
+    pkg = latest.get("packaging") or {}
+    if pkg:
+        pkg_ok = bool(pkg.get("passed"))
+        pkg_badge = {
+            "schemaVersion": 1,
+            "label": "Package Dry-Run",
+            "message": f"{pkg.get('zip_lua_packaged', 0)} Lua · {float(pkg.get('zip_size_kb', 0.0)):.0f} KB"
+            if pkg_ok
+            else "failed",
+            "color": "2ea043" if pkg_ok else "f85149",
+        }
+    else:
+        pkg_badge = {
+            "schemaVersion": 1,
+            "label": "Package Dry-Run",
+            "message": "n/a",
+            "color": "8b949e",
+        }
+
     for filename, payload in [
         ("status.json", status_badge),
         ("tests.json", tests_badge),
+        ("coverage.json", coverage_badge),
         ("hygiene.json", hygiene_badge),
         ("mcp-perf.json", perf_badge),
+        ("packaging.json", pkg_badge),
     ]:
         (badges_dir / filename).write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
@@ -675,7 +814,7 @@ DASHBOARD_HTML_TEMPLATE = """<!DOCTYPE html>
       <section class="grid-charts">
         <div class="card">
           <h2>L4: Modulstorlekar (LOC)</h2>
-          <p class="card-desc">Gula linjen markerar modulariseringsmålet (1 500 LOC); full bredd = hårt tak (4 000 LOC).</p>
+          <p class="card-desc">Gula linjen markerar modulariseringsmålet (1 000 LOC); full bredd = hårt tak (1 500 LOC).</p>
           <div id="module-bars"></div>
         </div>
 
@@ -841,8 +980,14 @@ DASHBOARD_HTML_TEMPLATE = """<!DOCTYPE html>
       const repo = latest.repo || "capathida/ForeverQuestXP";
       const commitUrl = latest.sha ? `https://github.com/${repo}/commit/${latest.sha}` : "#";
 
+      const pkg = latest.packaging || null;
+      const perfReg = (latest.l5 && latest.l5.perf_regression) || null;
+      const regCount = perfReg ? Number(perfReg.regressions_count || 0) : 0;
+
       document.getElementById("header-meta").innerHTML = `
         <span class="pill ${latest.all_passed ? "pass" : "fail"}">${latest.all_passed ? "✅" : "❌"} ${latest.passed_levels}/${latest.total_levels} Pass</span>
+        ${pkg ? `<span class="pill ${pkg.passed ? "pass" : "fail"}">${pkg.passed ? "📦" : "❌"} ZIP ${esc(pkg.zip_lua_packaged)} Lua</span>` : ""}
+        ${regCount > 0 ? `<span class="pill warn">⚠️ ${regCount} L5 regr.</span>` : ""}
         ${latest.version ? `<span class="pill info">v${esc(latest.version)}</span>` : ""}
         <a class="pill mono" href="${esc(commitUrl)}" target="_blank" rel="noopener">${esc(latest.short_sha)}</a>
         <a class="pill" href="https://github.com/${esc(repo)}/actions/workflows/verify.yml" target="_blank" rel="noopener">GitHub Actions ↗</a>
@@ -852,6 +997,7 @@ DASHBOARD_HTML_TEMPLATE = """<!DOCTYPE html>
       const l2 = latest.l2 || {};
       const l4 = latest.l4 || {};
       const mcp = (latest.l5 && latest.l5.mcp) || {};
+      const covStr = typeof l2.python_coverage_pct === "number" ? ` · MCP cov ${l2.python_coverage_pct.toFixed(1)}%` : "";
       const hygiene = l1.luacheck_hygiene_warnings;
       const prevHygiene = prev && prev.l1 ? prev.l1.luacheck_hygiene_warnings : null;
       const hygieneDelta = (typeof hygiene === "number" && typeof prevHygiene === "number")
@@ -872,7 +1018,7 @@ DASHBOARD_HTML_TEMPLATE = """<!DOCTYPE html>
         <div class="card">
           <div class="kpi-label">L2 Tester</div>
           <div class="kpi-value">${esc(l2.total_passed ?? 0)} pass</div>
-          <div class="kpi-sub">Lua: ${esc(l2.lua_passed ?? 0)} · Pytest: ${esc(l2.python_passed ?? 0)}${l2.total_failed ? ` · ${l2.total_failed} fail` : ""}</div>
+          <div class="kpi-sub">Lua: ${esc(l2.lua_passed ?? 0)} · Pytest: ${esc(l2.python_passed ?? 0)}${esc(covStr)}${l2.total_failed ? ` · ${l2.total_failed} fail` : ""}</div>
         </div>
         <div class="card">
           <div class="kpi-label">L1 Kodhygien</div>
@@ -1019,6 +1165,27 @@ def write_dashboard_site(site_dir: Path, history: List[Dict[str, Any]], latest: 
     (site_dir / "index.html").write_text(html_output, encoding="utf-8")
 
 
+def _load_optional_artifact(metrics_dir: Path, filename: str, *nested_dirs: str) -> Optional[Dict[str, Any]]:
+    candidate = metrics_dir / filename
+    if candidate.exists():
+        return _load_json(candidate)
+    for nested_dir in nested_dirs:
+        nested = metrics_dir / nested_dir / filename
+        if nested.exists():
+            return _load_json(nested)
+    return None
+
+
+def _load_history_list(history_path: Optional[Path]) -> List[Dict[str, Any]]:
+    if history_path is None or not history_path.exists():
+        return []
+    try:
+        loaded = json.loads(history_path.read_text(encoding="utf-8"))
+        return loaded if isinstance(loaded, list) else []
+    except (OSError, json.JSONDecodeError):
+        return []
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="ForeverQuestXP Verification Report & Dashboard Generator")
     parser.add_argument("--metrics-dir", type=Path, required=True, help="Directory containing l1.json .. l5.json")
@@ -1052,12 +1219,25 @@ def main(argv: Optional[List[str]] = None) -> int:
     level_metrics: Dict[str, Optional[Dict[str, Any]]] = {}
     for lvl in ("L1", "L2", "L3", "L4", "L5"):
         filename = f"{lvl.lower()}.json"
-        candidate = args.metrics_dir / filename
-        if not candidate.exists():
-            # Also support nested upload-artifact directory layout (e.g. metrics-l1/l1.json)
-            nested = args.metrics_dir / f"metrics-{lvl.lower()}" / filename
-            candidate = nested if nested.exists() else candidate
-        level_metrics[lvl] = _load_json(candidate)
+        level_metrics[lvl] = _load_optional_artifact(args.metrics_dir, filename, f"metrics-{lvl.lower()}")
+
+    packaging_metrics = _load_optional_artifact(args.metrics_dir, "packaging.json", "metrics-packaging")
+    perf_regression = _load_optional_artifact(
+        args.metrics_dir,
+        "l5-regression.json",
+        "metrics-l5",
+        "metrics-l5-regression",
+    )
+
+    history_path = args.history_in or ((args.site_out / "history.json") if args.site_out is not None else None)
+    existing_history = _load_history_list(history_path)
+
+    if perf_regression is None and existing_history and level_metrics.get("L5"):
+        perf_regression = perf_regression_mod.evaluate_perf_regression(
+            level_metrics.get("L5"),
+            existing_history,
+            exclude_run_id=str(args.run_id or ""),
+        )
 
     ts = args.timestamp or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     meta = {
@@ -1078,6 +1258,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             meta,
             include_mermaid=True,
             include_marker=False,
+            perf_regression=perf_regression,
+            packaging=packaging_metrics,
         )
         args.summary_out.parent.mkdir(parents=True, exist_ok=True)
         args.summary_out.write_text(summary_md, encoding="utf-8")
@@ -1089,22 +1271,21 @@ def main(argv: Optional[List[str]] = None) -> int:
             meta,
             include_mermaid=False,
             include_marker=True,
+            perf_regression=perf_regression,
+            packaging=packaging_metrics,
         )
         args.pr_comment_out.parent.mkdir(parents=True, exist_ok=True)
         args.pr_comment_out.write_text(pr_md, encoding="utf-8")
 
     if args.site_out is not None:
-        history_path = args.history_in or (args.site_out / "history.json")
-        existing: List[Dict[str, Any]] = []
-        if history_path.exists():
-            try:
-                loaded = json.loads(history_path.read_text(encoding="utf-8"))
-                if isinstance(loaded, list):
-                    existing = loaded
-            except (OSError, json.JSONDecodeError):
-                existing = []
-        entry = build_history_entry(results, level_metrics, meta)
-        history = _merge_history(existing, entry)
+        entry = build_history_entry(
+            results,
+            level_metrics,
+            meta,
+            perf_regression=perf_regression,
+            packaging=packaging_metrics,
+        )
+        history = _merge_history(existing_history, entry)
         write_dashboard_site(args.site_out, history, entry)
 
     return 0

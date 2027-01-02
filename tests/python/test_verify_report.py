@@ -217,3 +217,97 @@ def test_history_deduplicates_run_id_and_handles_missing_metrics(tmp_path: Path)
     status_badge = json.loads((site_dir / "badges" / "status.json").read_text(encoding="utf-8"))
     assert status_badge["message"] == "0/5 Pass"
     assert status_badge["color"] == "f85149"
+
+
+def test_report_includes_coverage_packaging_and_perf_regression(tmp_path: Path) -> None:
+    metrics_dir = tmp_path / "metrics"
+    _write_sample_metrics(metrics_dir, nested=True)
+
+    # Enrich L2 with MCP coverage and add packaging dry-run metrics
+    l2_path = metrics_dir / "metrics-l2" / "l2.json"
+    l2_data = json.loads(l2_path.read_text(encoding="utf-8"))
+    l2_data["python_coverage_pct"] = 90.4
+    l2_path.write_text(json.dumps(l2_data), encoding="utf-8")
+
+    pkg_path = metrics_dir / "metrics-packaging" / "packaging.json"
+    pkg_path.parent.mkdir(parents=True, exist_ok=True)
+    pkg_path.write_text(
+        json.dumps(
+            {
+                "level": "packaging",
+                "passed": True,
+                "package_as": "ForeverQuestXP",
+                "toc_lua_expected": 39,
+                "zip_lua_packaged": 39,
+                "zip_total_files": 40,
+                "zip_size_kb": 176.5,
+                "uncompressed_kb": 692.8,
+                "leaked_files": [],
+                "errors": [],
+                "warnings": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    # Provide 3 baseline history runs so historical L5 comparison activates
+    l5_sample = json.loads((metrics_dir / "metrics-l5" / "l5.json").read_text(encoding="utf-8"))
+    history_in = tmp_path / "prev_history.json"
+    history_in.write_text(
+        json.dumps(
+            [
+                {"run_id": f"90{i}", "short_sha": f"aaa000{i}", "levels": {"L5": "success"}, "l5": l5_sample}
+                for i in range(1, 4)
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    summary_path = tmp_path / "summary.md"
+    site_dir = tmp_path / "site"
+    rc = gr.main(
+        [
+            "--metrics-dir",
+            str(metrics_dir),
+            "--l1-result",
+            "success",
+            "--l2-result",
+            "success",
+            "--l3-result",
+            "success",
+            "--l4-result",
+            "success",
+            "--l5-result",
+            "success",
+            "--sha",
+            "deadbeef123456",
+            "--ref-name",
+            "main",
+            "--event-name",
+            "schedule",
+            "--run-id",
+            "999",
+            "--history-in",
+            str(history_in),
+            "--summary-out",
+            str(summary_path),
+            "--site-out",
+            str(site_dir),
+        ]
+    )
+    assert rc == 0
+
+    summary = summary_path.read_text(encoding="utf-8")
+    assert "Schemalagd (`main`)" in summary
+    assert "MCP cov 90.4%" in summary
+    assert "Historisk baslinjejämförelse (3 körningar på main" in summary
+    assert "Paketerings-torrkörning (.pkgmeta / .zip" in summary
+
+    cov_badge = json.loads((site_dir / "badges" / "coverage.json").read_text(encoding="utf-8"))
+    assert cov_badge["message"] == "90.4%"
+    assert cov_badge["color"] == "2ea043"
+
+    pkg_badge = json.loads((site_dir / "badges" / "packaging.json").read_text(encoding="utf-8"))
+    assert pkg_badge["message"] == "39 Lua · 176 KB"
+    assert pkg_badge["color"] == "2ea043"
+

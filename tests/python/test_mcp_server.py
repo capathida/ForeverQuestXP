@@ -423,3 +423,52 @@ def test_list_all_characters_retries_during_concurrent_write(
     assert chars[0]["level"] == 35
     assert attempts["count"] == 3
     assert len(sleeps) == 2
+
+
+def test_stdio_jsonrpc_loop_handles_protocol_and_errors(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    import io
+
+    _write_char_saved_vars(tmp_path, "ACC1", "Forever", "Ljusbringare", _sample_snapshot("Ljusbringare", 40))
+    monkeypatch.setenv("WOW_FOREVER_WTF", str(tmp_path))
+
+    requests = [
+        "",
+        "{invalid json",
+        "[]",
+        json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+        json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05"}}),
+        json.dumps({"jsonrpc": "2.0", "id": 2, "method": "ping"}),
+        json.dumps({"jsonrpc": "2.0", "id": 3, "method": "tools/list"}),
+        json.dumps({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "wow_get_status", "arguments": {}}}),
+        json.dumps({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "wow_get_status", "arguments": "bad"}}),
+        json.dumps({"jsonrpc": "2.0", "id": 6, "method": "initialize", "params": ["not-a-dict"]}),
+        json.dumps({"jsonrpc": "2.0", "id": 7, "method": "unknown/method"}),
+    ]
+    fake_in = io.StringIO("\n".join(requests) + "\n")
+    fake_out = io.StringIO()
+    monkeypatch.setattr(mcp.sys, "stdin", fake_in)
+    monkeypatch.setattr(mcp.sys, "stdout", fake_out)
+
+    mcp.main()
+
+    responses = [json.loads(line) for line in fake_out.getvalue().splitlines() if line.strip()]
+    # 11 lines: 1 blank + 1 notification produce no output -> 9 responses
+    assert len(responses) == 9
+    assert responses[0]["error"]["code"] == -32700
+    assert responses[1]["error"]["code"] == -32600
+
+    by_id = {r["id"]: r for r in responses if r["id"] is not None}
+    assert by_id[1]["result"]["serverInfo"]["name"] == mcp.SERVER_NAME
+    assert by_id[1]["result"]["serverInfo"]["version"] == mcp.SERVER_VERSION
+    assert by_id[2]["result"] == {}
+    assert len(by_id[3]["result"]["tools"]) == len(mcp.TOOLS)
+    assert by_id[4]["result"]["isError"] is False
+    status_payload = json.loads(by_id[4]["result"]["content"][0]["text"])
+    assert status_payload["character"]["name"] == "Ljusbringare"
+    assert by_id[5]["error"]["code"] == -32602
+    assert by_id[6]["error"]["code"] == -32602
+    assert by_id[7]["error"]["code"] == -32601
+
